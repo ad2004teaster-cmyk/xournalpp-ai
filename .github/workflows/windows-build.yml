@@ -125,7 +125,48 @@ jobs:
           bash tools/windows/package-runtime.sh xournal-ai/build/install
           test -s xournal-ai/build/install/bin/xournalpp.exe
           test -s xournal-ai/build/install/WINDOWS-RUNTIME-MANIFEST.txt
-          grep -q 'DLL count:' xournal-ai/build/install/WINDOWS-RUNTIME-MANIFEST.txt
+          manifest=xournal-ai/build/install/WINDOWS-RUNTIME-MANIFEST.txt
+          grep -Eq '^DLL count: [1-9][0-9]*
+
+      - name: Upload Windows build validation artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: XournalAI-Windows-x64-build-validation
+          path: |
+            workspace/xournal-ai/build/xournalpp.exe
+            workspace/xournal-ai/build/install/**
+          if-no-files-found: error
+          compression-level: 6
+ "$manifest"
+          grep -Eq '^GdkPixbuf loaders: [1-9][0-9]*
+
+      - name: Upload Windows build validation artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: XournalAI-Windows-x64-build-validation
+          path: |
+            workspace/xournal-ai/build/xournalpp.exe
+            workspace/xournal-ai/build/install/**
+          if-no-files-found: error
+          compression-level: 6
+ "$manifest"
+          grep -Eq '^GI typelibs: [1-9][0-9]*
+
+      - name: Upload Windows build validation artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: XournalAI-Windows-x64-build-validation
+          path: |
+            workspace/xournal-ai/build/xournalpp.exe
+            workspace/xournal-ai/build/install/**
+          if-no-files-found: error
+          compression-level: 6
+ "$manifest"
+          test -s xournal-ai/build/install/lib/lua/5.5/LuaGObject/lua_gobject_core.dll
+          test -s xournal-ai/build/install/share/lua/5.5/LuaGObject.lua
+          test -s xournal-ai/build/install/share/glib-2.0/schemas/gschemas.compiled
+          test -d xournal-ai/build/install/share/poppler
+          test -d xournal-ai/build/install/share/gtksourceview-4
 
       - name: Upload Windows build validation artifact
         uses: actions/upload-artifact@v6
