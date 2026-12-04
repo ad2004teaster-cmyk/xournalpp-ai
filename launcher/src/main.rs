@@ -5,6 +5,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, Cursor},
+    process::ExitCode,
     path::{Path, PathBuf},
     process::{Command, ExitStatus},
     time::{SystemTime, UNIX_EPOCH},
@@ -20,6 +21,9 @@ extern "system" {
 }
 
 fn show_error(message: &str) {
+    if env::var_os("XOURNALAI_PORTABLE_NO_DIALOG").is_some() {
+        return;
+    }
     let text: Vec<u16> = message.encode_utf16().chain(std::iter::once(0)).collect();
     let title: Vec<u16> = "XournalAI".encode_utf16().chain(std::iter::once(0)).collect();
     unsafe {
@@ -178,7 +182,7 @@ fn run_application(root: &Path, args: Vec<OsString>) -> io::Result<ExitStatus> {
     command.status()
 }
 
-fn main() {
+fn main() -> ExitCode {
     let root = match unique_temp_root() {
         Ok(path) => path,
         Err(e) => {
@@ -195,14 +199,21 @@ fn main() {
     })();
 
     let cleanup = fs::remove_dir_all(&root);
-    match result {
-        Ok(status) if status.success() => {}
-        Ok(status) => show_error(&format!("XournalAI closed with exit code: {status}")),
-        Err(error) => show_error(&error),
-    }
+    let exit_code = match result {
+        Ok(status) if status.success() => ExitCode::SUCCESS,
+        Ok(status) => {
+            show_error(&format!("XournalAI closed with exit code: {status}"));
+            ExitCode::from(status.code().unwrap_or(1).clamp(1, 255) as u8)
+        }
+        Err(error) => {
+            show_error(&error);
+            ExitCode::FAILURE
+        }
+    };
     if let Err(error) = cleanup {
         // Do not hide the primary application result; a later OS temp cleanup may
         // remove files still held by antivirus or Windows indexing services.
         let _ = error;
     }
+    exit_code
 }
