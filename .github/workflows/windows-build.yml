@@ -157,6 +157,52 @@ jobs:
             throw "Portable XournalAI.exe was not produced"
           }
 
+      - name: Verify portable EXE architecture and startup path
+        shell: pwsh
+        working-directory: workspace
+        run: |
+          $ErrorActionPreference = "Stop"
+          $exe = Join-Path $PWD "XournalAI.exe"
+          if (!(Test-Path -Path $exe -PathType Leaf)) {
+            throw "Portable executable is missing"
+          }
+
+          # Verify the produced file is a native x64 Windows GUI executable.
+          $stream = [System.IO.File]::OpenRead($exe)
+          try {
+            $reader = [System.IO.BinaryReader]::new($stream)
+            $stream.Position = 0x3c
+            $peOffset = $reader.ReadInt32()
+            if ($peOffset -lt 64 -or $peOffset -gt ($stream.Length - 256)) {
+              throw "Invalid PE header offset"
+            }
+            $stream.Position = $peOffset
+            if ([System.Text.Encoding]::ASCII.GetString($reader.ReadBytes(4)) -ne "PE`0`0") {
+              throw "Invalid PE signature"
+            }
+            $machine = $reader.ReadUInt16()
+            $stream.Position = $peOffset + 24 + 68
+            $subsystem = $reader.ReadUInt16()
+            if ($machine -ne 0x8664) {
+              throw ("Expected x64 PE machine 0x8664; got 0x{0:X4}" -f $machine)
+            }
+            if ($subsystem -ne 2) {
+              throw ("Expected Windows GUI subsystem 2; got {0}" -f $subsystem)
+            }
+          }
+          finally {
+            $stream.Dispose()
+          }
+
+          # --version exercises self-extraction, runtime setup, DLL loading and
+          # the application's local-option path without opening the main GUI.
+          $env:XOURNALAI_PORTABLE_NO_DIALOG = "1"
+          & $exe --version
+          $exitCode = $LASTEXITCODE
+          if ($exitCode -ne 0) {
+            throw "Portable startup smoke test failed with exit code $exitCode"
+          }
+          Write-Host "Portable x64 GUI executable passed --version startup smoke test."
       - name: Upload single-file portable EXE candidate
         uses: actions/upload-artifact@v6
         with:
