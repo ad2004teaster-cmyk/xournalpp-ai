@@ -1,5 +1,7 @@
 #include "AiToolbar.h"
 
+#include "config-features.h"  // for ENABLE_AI_TERMINAL
+
 namespace xoj::assistant {
 
 namespace {
