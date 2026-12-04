@@ -6,7 +6,7 @@
 
 #include <cairo.h>
 #include <poppler.h>
-#include <unistd.h>  // for close
+#include <glib/gstdio.h>  // for g_close
 
 #include "control/Control.h"              // for Control
 #include "control/xojfile/LoadHandler.h"  // for LoadHandler
@@ -45,7 +45,7 @@ fs::path tempFile(const std::string& data, const std::string& ext) {
     if (fd < 0) {
         throw ToolError("Cannot create a temporary file");
     }
-    close(fd);
+    g_close(fd, nullptr);
     fs::path p(name);
     g_free(name);
     std::ofstream out(p, std::ios::binary);
