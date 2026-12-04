@@ -40,6 +40,10 @@ std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::s
              {{"xournalai", {{"type", "http"}, {"url", url}, {"headers", {{"Authorization", bearer}}}}}}}};
     const ojson opencodeJson = {
             {"mcp", {{"xournalai", {{"type", "local"}, {"command", {exe, "--mcp-stdio"}}, {"enabled", true}}}}}};
+    // Current Antigravity CLI Streamable HTTP schema; the old Gemini CLI individual OAuth path was retired.
+    const ojson antigravityJson = {
+            {"mcpServers",
+             {{"xournalai", {{"serverUrl", url}, {"headers", {{"Authorization", bearer}}}}}}}};
     return {
             {"universal-stdio", "Any MCP client: JSON, stdio (recommended)",
              "Paste into the client's MCP configuration (its mcpServers section). The bridge reads the token itself "
@@ -52,14 +56,24 @@ std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::s
             {"url", "URL and header",
              "For anything else: MCP Streamable HTTP at this URL, with this header on every request.",
              "URL:    " + url + "\nHeader: " + header},
-            {"claude-stdio", "Claude Code (stdio, recommended)",
-             "Run once in a terminal; xournalai is then available in all your Claude Code projects.",
+            {"claude-stdio", "Claude Code (Claude account, no API key)",
+             "Run once in a terminal. Sign in inside the official Claude Code CLI with your own Claude account; the CLI "
+             "keeps its credentials. xournalai is then available in your Claude Code projects.",
              "claude mcp add -s user xournalai -- " + e + " --mcp-stdio"},
             {"claude-http", "Claude Code (HTTP)", "Run once in a terminal.",
              "claude mcp add -s user --transport http xournalai " + url + " --header \"" + header + "\""},
-            {"codex", "Codex", "Run once in a terminal; it goes to ~/.codex/config.toml.",
+            {"codex", "OpenAI Codex (ChatGPT Free account supported)",
+             "Run once in a terminal. Sign in with your ChatGPT account in the official Codex CLI; Free-plan usage "
+             "limits apply. It goes to ~/.codex/config.toml.",
              "codex mcp add xournalai -- " + e + " --mcp-stdio"},
-            {"gemini", "Gemini CLI", "Run once in a terminal; it goes to ~/.gemini/settings.json.",
+            {"antigravity", "Google Antigravity CLI (free Google account)",
+             "Install the official Antigravity CLI and run agy once. Sign in with your Google account in the browser "
+             "(Firefox if it is your default browser), then merge this entry into mcpServers in "
+             "~/.gemini/config/mcp_config.json. This is the supported individual/free replacement for Gemini CLI.",
+             antigravityJson.dump(2)},
+            {"gemini", "Gemini CLI (enterprise Code Assist only)",
+             "For Gemini Code Assist Standard/Enterprise organizations only. Individual/free Google accounts moved "
+             "to Antigravity CLI on 18 June 2026.",
              "gemini mcp add -s user xournalai " + e + " --mcp-stdio"},
             {"opencode", "OpenCode", "Merge into opencode.json (the project's or ~/.config/opencode/opencode.json).",
              opencodeJson.dump(2)},
