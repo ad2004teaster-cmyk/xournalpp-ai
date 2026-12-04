@@ -1,11 +1,15 @@
 #include "Transcriber.h"
 
 #include <algorithm>  // for clamp
-#include <csignal>    // for kill
-#include <cstdio>     // for FILE, fopen
-#include <cstdlib>    // for strtol
+#include <cstdio>   // for FILE, fopen
+#include <cstdlib>  // for strtol
 
+#ifdef G_OS_WIN32
+#include <windows.h>
+#else
+#include <csignal>  // for SIGTERM, SIGKILL
 #include <unistd.h>  // for setsid
+#endif
 
 #include "TranscriberKinds.h"
 
@@ -57,24 +61,59 @@ std::unique_ptr<Transcriber> Transcriber::make(const json& config, TranscriberHo
 }
 
 GSubprocess* spawnRecognizer(const std::string& command, GSubprocessFlags flags, GError** error) {
+    GSubprocessLauncher* launcher = g_subprocess_launcher_new(flags);
+#ifdef G_OS_WIN32
+    // Windows has no POSIX login shell or setsid(). Use the user's command processor;
+    // process-tree termination is handled with a Windows Job Object below.
+    const char* comspec = g_getenv("COMSPEC");
+    const char* shell = comspec && *comspec ? comspec : "cmd.exe";
+    GSubprocess* p = g_subprocess_launcher_spawn(launcher, error, shell, "/D", "/S", "/C", command.c_str(), nullptr);
+#else
     const char* s = g_getenv("SHELL");
     const std::string sh = s && *s ? s : "/bin/bash";
-    GSubprocessLauncher* launcher = g_subprocess_launcher_new(flags);
     g_subprocess_launcher_set_child_setup(launcher, +[](gpointer) { setsid(); }, nullptr, nullptr);
     GSubprocess* p = g_subprocess_launcher_spawn(launcher, error, sh.c_str(), "-l", "-c", command.c_str(), nullptr);
+#endif
     g_object_unref(launcher);
     return p;
 }
 
-void signalRecognizer(GSubprocess* process, int signal) {
+void signalRecognizer(GSubprocess* process, RecognizerSignal signal) {
     const char* id = process ? g_subprocess_get_identifier(process) : nullptr;  // (null once it has exited)
     if (!id) {
         return;
     }
-    const pid_t pid = static_cast<pid_t>(strtol(id, nullptr, 10));
-    if (pid > 1) {
-        kill(-pid, signal);  // the group: the shell and what it started
+    const long parsedPid = strtol(id, nullptr, 10);
+    if (parsedPid <= 1) {
+        return;
     }
+#ifdef G_OS_WIN32
+    // A Job Object gives the recognizer a process-tree boundary. Closing it with
+    // KILL_ON_JOB_CLOSE also prevents orphaned helper processes after a timeout.
+    HANDLE job = CreateJobObjectW(nullptr, nullptr);
+    HANDLE child = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
+                               FALSE, static_cast<DWORD>(parsedPid));
+    if (job && child) {
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if (SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits)) &&
+            AssignProcessToJobObject(job, child)) {
+            TerminateJobObject(job, signal == RecognizerSignal::force ? 1 : 0);
+        } else {
+            // Some hosts place the app in a restrictive job already. At least
+            // guarantee the recognizer itself cannot outlive its timeout.
+            TerminateProcess(child, signal == RecognizerSignal::force ? 1 : 0);
+        }
+    } else if (child) {
+        TerminateProcess(child, signal == RecognizerSignal::force ? 1 : 0);
+    }
+    if (child) CloseHandle(child);
+    if (job) CloseHandle(job);
+#else
+    const pid_t pid = static_cast<pid_t>(parsedPid);
+    const int nativeSignal = signal == RecognizerSignal::force ? SIGKILL : SIGTERM;
+    kill(-pid, nativeSignal);  // the process group: shell and its descendants
+#endif
 }
 
 bool writeWav16k(const std::string& path, const int16_t* samples, size_t count) {
