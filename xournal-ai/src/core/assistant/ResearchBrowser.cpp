@@ -73,7 +73,7 @@ bool browserProcessAlive(int pid, const std::string& expectedExecutable) {
             alive = false;
         } else {
             actual.resize(length);
-            gchar* utf16 = g_utf8_to_utf16(expectedExecutable.c_str(), -1, nullptr, nullptr, nullptr);
+            gunichar2* utf16 = g_utf8_to_utf16(expectedExecutable.c_str(), -1, nullptr, nullptr, nullptr);
             const std::wstring expected = utf16 ? fs::path(reinterpret_cast<const wchar_t*>(utf16)).filename().wstring() : L"";
             g_free(utf16);
             std::wstring expectedName = expected;
