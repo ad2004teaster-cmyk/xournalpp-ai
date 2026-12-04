@@ -83,7 +83,7 @@ std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::s
              "Run once in a terminal; xournalai is then available in all your Claude Code projects.",
              "claude mcp add -s user xournalai -- " + e + " --mcp-stdio"},
             {"claude-http", "Claude Code (HTTP)", "Run once in a terminal.",
-             "claude mcp add -s user --transport http xournalai " + url + " --header \\"" + header + "\\""},
+             "claude mcp add -s user --transport http xournalai " + url + " --header \"" + header + "\""},
             {"codex", "Codex", "Run once in a terminal; it goes to ~/.codex/config.toml.",
              "codex mcp add xournalai -- " + e + " --mcp-stdio"},
             {"gemini", "Gemini CLI", "Run once in a terminal; it goes to ~/.gemini/settings.json.",
