@@ -44,6 +44,17 @@ std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::s
     const ojson antigravityJson = {
             {"mcpServers",
              {{"xournalai", {{"serverUrl", url}, {"headers", {{"Authorization", bearer}}}}}}}};
+    const std::string canvasWatchPrompt =
+            "You are the live drawing assistant for xournalai. Use only the xournalai MCP tools to inspect and edit "
+            "the open notebook. First call changes_get(since=0, max=5000) and remember its cursor. Then keep "
+            "watching by calling wait_for_user(since=<cursor>, idle_ms=1000, timeout_s=120, render=true); after "
+            "each result, update the cursor and continue the loop. When an event has type=\"intent\", treat its "
+            "step/description as the user's explicit AI toolbar request and carry it out on the indicated page and "
+            "region. For ordinary user ink, only improve it when Auto-improve is enabled or the user explicitly "
+            "asks. Inspect the relevant region first, preserve unrelated ink and layout, and make edits as native "
+            "editable strokes/elements using the xournalai transaction tools. Never replace a whole page unless "
+            "asked. Do not access browser cookies, credentials, unrelated files, or use shell commands. If a tool "
+            "requires permission, ask the user; never bypass permissions. After each task, return to wait_for_user.";
     return {
             {"universal-stdio", "Any MCP client: JSON, stdio (recommended)",
              "Paste into the client's MCP configuration (its mcpServers section). The bridge reads the token itself "
@@ -77,6 +88,10 @@ std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::s
              "gemini mcp add -s user xournalai " + e + " --mcp-stdio"},
             {"opencode", "OpenCode", "Merge into opencode.json (the project's or ~/.config/opencode/opencode.json).",
              opencodeJson.dump(2)},
+            {"canvas-watch", "Canvas assistant prompt (keep watching)",
+             "After configuring and signing in to a provider, paste this prompt into its chat to keep the session "
+             "watching for AI toolbar requests and user drawing through MCP.",
+             canvasWatchPrompt},
     };
 }
 
