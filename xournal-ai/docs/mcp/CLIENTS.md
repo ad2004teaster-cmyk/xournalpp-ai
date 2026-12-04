@@ -1,7 +1,7 @@
 # Connecting an AI agent to xournalai
 
-xournalai runs an MCP server while the application is open. Any MCP-capable agent can use it: Claude Code, Gemini CLI,
-OpenCode, OpenAI Codex CLI, Cursor, or your own scripts.
+xournalai runs an MCP server while the application is open. MCP-capable agents can use it, including Claude Code,
+OpenAI Codex CLI, Google Antigravity CLI, OpenCode, Cursor, or your own scripts.
 
 - **Endpoint**: `http://127.0.0.1:7474/mcp` (MCP Streamable HTTP; local connections only)
 - **Auth**: header `Authorization: Bearer <token>`
@@ -10,8 +10,8 @@ OpenCode, OpenAI Codex CLI, Cursor, or your own scripts.
 - **stdio alternative**: `xournalpp --mcp-stdio`. It forwards to the running app and starts it if needed, and it reads
   the token itself.
 
-**The easy way:** *AI Agent → Connect an Agent…* in the app shows every option below with your token and the
-binary's path filled in, ready to copy (also in `mcp.json` under `_help.connect`). The universal `mcpServers` JSON
+**The easy way:** *AI Agent → Connect an Agent…* (or the toolbar's **Connect AI** button) shows each client option
+with your token and the binary path filled in, ready to copy (also in `mcp.json` under `_help.connect`). The universal `mcpServers` JSON
 block (stdio) works with any MCP client.
 
 Replace `<token>` below with the value from `mcp.json`. Client configuration formats change from time to time, so if a
