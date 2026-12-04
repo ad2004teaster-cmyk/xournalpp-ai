@@ -7,9 +7,14 @@
 #include <string>     // for string
 
 #include <gio/gio.h>
+#ifdef G_OS_WIN32
+#include <gio/gwin32inputstream.h>
+#include <windows.h>
+#else
 #include <gio/gunixinputstream.h>
-#include <libsoup/soup.h>
 #include <unistd.h>  // for setsid
+#endif
+#include <libsoup/soup.h>
 
 #include "util/PathUtil.h"  // for getExeFile
 
@@ -139,9 +144,13 @@ void launchApplication(Bridge* b) {
     const char* argv[] = {b->executable.c_str(), "--mcp", port.c_str(), nullptr};
     GError* err = nullptr;
     const auto flags = static_cast<GSpawnFlags>(G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL);
-    if (!g_spawn_async(
-                nullptr, const_cast<char**>(argv), nullptr, flags, [](gpointer) { setsid(); }, nullptr, nullptr,
-                &err)) {
+#ifdef G_OS_WIN32
+    // Windows has no setsid(); inherit the configured standard handles normally.
+    const GSpawnChildSetupFunc childSetup = nullptr;
+#else
+    const GSpawnChildSetupFunc childSetup = [](gpointer) { setsid(); };
+#endif
+    if (!g_spawn_async(nullptr, const_cast<char**>(argv), nullptr, flags, childSetup, nullptr, nullptr, &err)) {
         log(std::string("could not start ") + b->executable + ": " + (err ? err->message : "?"));
         if (err) {
             g_error_free(err);
@@ -516,7 +525,18 @@ int runStdioBridge(const char* executable) {
     }
     b.http = soup_session_new_with_options("timeout", 0u, "idle-timeout", 0u, nullptr);
     b.loop = g_main_loop_new(nullptr, false);
-    GInputStream* stdinStream = g_unix_input_stream_new(0, false);
+#ifdef G_OS_WIN32
+    HANDLE stdinHandle = GetStdHandle(STD_INPUT_HANDLE);
+    if (stdinHandle == nullptr || stdinHandle == INVALID_HANDLE_VALUE) {
+        log("standard input handle is unavailable");
+        g_object_unref(b.loop);
+        g_object_unref(b.http);
+        return 1;
+    }
+    GInputStream* stdinStream = g_win32_input_stream_new(stdinHandle, FALSE);
+#else
+    GInputStream* stdinStream = g_unix_input_stream_new(STDIN_FILENO, FALSE);
+#endif
     b.in = g_data_input_stream_new(stdinStream);
     g_object_unref(stdinStream);
 
