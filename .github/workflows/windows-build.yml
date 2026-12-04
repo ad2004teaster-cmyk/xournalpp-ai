@@ -126,7 +126,12 @@ jobs:
           test -s xournal-ai/build/install/bin/xournalpp.exe
           test -s xournal-ai/build/install/WINDOWS-RUNTIME-MANIFEST.txt
           manifest=xournal-ai/build/install/WINDOWS-RUNTIME-MANIFEST.txt
-          grep -Eq '^DLL count: [1-9][0-9]*
+          grep -Eq '^DLL count: [1-9][0-9]*$' "$manifest"
+          for dll in libgcc_s_seh-1.dll libwinpthread-1.dll libstdc++-6.dll libcairo-2.dll; do
+            test -s "xournal-ai/build/install/bin/$dll"
+            grep -Fqi "$dll" "$manifest"
+          done
+          grep -Eq '^GdkPixbuf loaders: [1-9][0-9]*$' "$manifest"
           grep -Eq '^GI typelibs: [1-9][0-9]*$' "$manifest"
           test -s xournal-ai/build/install/lib/lua/5.5/LuaGObject/lua_gobject_core.dll
           test -s xournal-ai/build/install/share/lua/5.5/LuaGObject.lua
