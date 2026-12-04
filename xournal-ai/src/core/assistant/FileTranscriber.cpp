@@ -22,10 +22,22 @@ std::string replaceAll(std::string s, const std::string& what, const std::string
 }
 
 std::string shellQuoted(const std::string& s) {
+#ifdef G_OS_WIN32
+    // spawnRecognizer uses Windows PowerShell: single-quoted strings are literal there,
+    // and an embedded apostrophe is represented by two apostrophes.
+    std::string out = "'";
+    for (char c: s) {
+        out += c;
+        if (c == '\'') out += '\'';
+    }
+    out += "'";
+    return out;
+#else
     gchar* q = g_shell_quote(s.c_str());
     std::string out = q;
     g_free(q);
     return out;
+#endif
 }
 
 std::string trimmed(const std::string& s) {
