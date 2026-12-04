@@ -100,7 +100,7 @@ done
 is_windows_system_dll() {
   local name="${1,,}"
   case "$name" in
-    api-ms-win-*|ext-ms-win-*|kernel32.dll|kernelbase.dll|ntdll.dll|user32.dll|gdi32.dll|gdi32full.dll|advapi32.dll|shell32.dll|ole32.dll|oleaut32.dll|comdlg32.dll|comctl32.dll|ws2_32.dll|winmm.dll|version.dll|imm32.dll|shlwapi.dll|setupapi.dll|winspool.drv|dnsapi.dll|secur32.dll|crypt32.dll|bcrypt.dll|bcryptprimitives.dll|rpcrt4.dll|dbghelp.dll|uxtheme.dll|dwmapi.dll|dwrite.dll|d2d1.dll|windowscodecs.dll|wininet.dll|winhttp.dll|msimg32.dll|normaliz.dll|iphlpapi.dll|powrprof.dll|psapi.dll|userenv.dll|mpr.dll|netapi32.dll|wtsapi32.dll|wintrust.dll|imagehlp.dll|msvcrt.dll|ucrtbase.dll|sechost.dll|cfgmgr32.dll|combase.dll|clbcatq.dll|profapi.dll|kernel.appcore.dll|textinputframework.dll|coremessaging.dll|coreuicomponents.dll|oleacc.dll|uiautomationcore.dll|win32u.dll|cryptbase.dll|wldp.dll|wer.dll|wer.dll|)
+    api-ms-win-*|ext-ms-win-*|kernel32.dll|kernelbase.dll|ntdll.dll|user32.dll|gdi32.dll|gdi32full.dll|advapi32.dll|shell32.dll|ole32.dll|oleaut32.dll|comdlg32.dll|comctl32.dll|ws2_32.dll|winmm.dll|version.dll|imm32.dll|shlwapi.dll|setupapi.dll|winspool.drv|dnsapi.dll|secur32.dll|crypt32.dll|bcrypt.dll|bcryptprimitives.dll|rpcrt4.dll|dbghelp.dll|uxtheme.dll|dwmapi.dll|dwrite.dll|d2d1.dll|windowscodecs.dll|wininet.dll|winhttp.dll|msimg32.dll|normaliz.dll|iphlpapi.dll|powrprof.dll|psapi.dll|userenv.dll|mpr.dll|netapi32.dll|wtsapi32.dll|wintrust.dll|imagehlp.dll|msvcrt.dll|ucrtbase.dll|sechost.dll|cfgmgr32.dll|combase.dll|clbcatq.dll|profapi.dll|kernel.appcore.dll|textinputframework.dll|coremessaging.dll|coreuicomponents.dll|oleacc.dll|uiautomationcore.dll|win32u.dll|cryptbase.dll|wldp.dll|wer.dll)
       return 0 ;;
     *) return 1 ;;
   esac
