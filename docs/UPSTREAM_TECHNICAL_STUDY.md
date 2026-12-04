@@ -22,7 +22,8 @@ The upstream project already implements much more than prompt-to-image:
 - `pen_draw` drives the application's actual synthetic stylus input pipeline, including the current tool, stabilizer and shape recognizer; it can visibly draw at hand speed, erase and select.
 - `create_shapes`, `create_text`, `create_latex`, `create_image`, `create_from_svg` and related tools create native editable document elements.
 - SVG paths can be converted into pressure-bearing native strokes.
-- `user_style` learns the user's pressure profile from existing strokes; `match_user` applies the learned pressure behavior when creating new strokes. This learns stroke dynamics/width/pressure, not a complete personalized alphabet/font.
+- The separate `user_style` / `match_user` API learns pen pressure, width and taper characteristics from existing strokes. It is a pressure-profile learner, not a character recognizer or complete handwriting font.
+- The `skills/xournal-conspect` skill already contains a vector glyph-to-stroke renderer: `conspect.py`, `glyphs_synth.py`, `glyphs_v2.py`, `glyphs_v3.py`, `capture_glyphs.py` and `beautify.py`. It can produce handwritten study sheets and convert SVG paths into editable native strokes. The v3 path uses a personal glyph sample file that is not committed to the repo; without it, the renderer falls back to a designed v2 glyph set. This is more than a generic font, but it is not automatically a copy of every user's handwriting.
 - `transaction_begin` creates a private draft layer and claims a page region. `transaction_commit` applies ordered edits as one undo step, with conflict checks against base elements. Transactions prevent multiple agents from overwriting concurrent user edits.
 - The Draw API animates stroke insertion by growing the stroke points over time. MCP read/render work is moved off the GTK UI thread and document locks are held briefly to protect pen responsiveness.
 - The UI includes thinking zones, cancel/pause controls, Auto-improve, marker-triggered actions and an Ask flow. Upstream describes a handwritten poem completed in the same hand and sketches/diagrams generated directly on the canvas.
@@ -31,9 +32,9 @@ The upstream project already implements much more than prompt-to-image:
 
 1. Preserve the upstream native-stroke pipeline and MCP APIs before attempting a new handwriting engine.
 2. The default "natural student handwriting" requirement needs a glyph/trajectory source for Arabic and Latin. Upstream `match_user` is pressure-style matching, not a full font/handwriting synthesis system. We must not misrepresent it as personalized handwriting. A separate handwriting renderer is a follow-on feature.
-3. Arabic handwriting needs shaping and bidi layout before trajectory generation. The current upstream tools can store strokes and preserve pressure but do not by themselves provide a complete Arabic handwritten glyph engine.
+3. Arabic handwriting needs a new connected glyph inventory, shaping and bidi layout before trajectory generation. The inspected glyph tables are primarily Latin; the capture script assumes left-to-right x-clustering and is not an Arabic glyph capture system.
 4. Keep output as native strokes/shapes/text/SVG-derived strokes. Never flatten a generated notebook page into a single raster image.
-5. For robust generation, use the existing layout and free-space tools, create content in a draft, then commit as one undoable transaction. Preview/cancel should be wired to the existing thinking/agent gate facilities.
+5. For robust generation, use the existing layout and free-space tools, render the note sheet to SVG, import paths as native strokes, create formulas as native LaTeX, and use a draft transaction for preview and one-step undo.
 6. Windows baseline should keep MCP enabled, and explicitly turn off the VTE terminal and dependent local STT until those dependencies are supported and tested. External MCP agents can still connect to the app.
 7. Provider sign-in is outside the MCP drawing engine. Each provider integration must use its own documented account/CLI authorization. Do not share tokens across providers or scrape browser sessions.
 
