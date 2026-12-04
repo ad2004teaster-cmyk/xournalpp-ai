@@ -94,8 +94,28 @@ for runtime_dll in \
   queue+=("$runtime_dll")
 done
 
-# Walk the complete PE dependency graph. ldd resolves against this pinned UCRT64
-# environment; fail if any import cannot be resolved before producing an artifact.
+# Walk the complete PE dependency graph using the PE import tables.
+# Do not rely on ldd alone: depending on the MSYS2 environment, ldd may resolve
+# against PATH without exposing the exact DLLs that must ship beside the EXE.
+is_windows_system_dll() {
+  local name="${1,,}"
+  case "$name" in
+    api-ms-win-*|ext-ms-win-*|kernel32.dll|kernelbase.dll|ntdll.dll|    user32.dll|gdi32.dll|gdi32full.dll|advapi32.dll|shell32.dll|ole32.dll|    oleaut32.dll|comdlg32.dll|comctl32.dll|ws2_32.dll|winmm.dll|version.dll|    imm32.dll|shlwapi.dll|setupapi.dll|winspool.drv|dnsapi.dll|secur32.dll|    crypt32.dll|bcrypt.dll|bcryptprimitives.dll|rpcrt4.dll|dbghelp.dll|    uxtheme.dll|dwmapi.dll|dwrite.dll|d2d1.dll|windowscodecs.dll|wininet.dll|    winhttp.dll|msimg32.dll|normaliz.dll|iphlpapi.dll|powrprof.dll|psapi.dll|    userenv.dll|mpr.dll|netapi32.dll|wtsapi32.dll|wintrust.dll|imagehlp.dll|    msvcrt.dll|ucrtbase.dll|sechost.dll|cfgmgr32.dll|combase.dll|    clbcatq.dll|profapi.dll|kernel.appcore.dll|textinputframework.dll|    coremessaging.dll|coreuicomponents.dll|oleacc.dll|uiautomationcore.dll|    win32u.dll|bcrypt.dll|cryptbase.dll|wldp.dll|gdi32.dll|    *)
+      return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+find_ucrt_dll() {
+  local name="$1" found
+  for directory in "$ucrt_prefix/bin" "$ucrt_prefix/lib"; do
+    [[ -d "$directory" ]] || continue
+    found="$(find "$directory" -maxdepth 1 -type f -iname "$name" -print -quit)"
+    if [[ -n "$found" ]]; then printf '%s\\n' "$found"; return 0; fi
+  done
+  return 1
+}
+
 index=0
 while (( index < ${#queue[@]} )); do
   current="${queue[$index]}"
@@ -105,29 +125,43 @@ while (( index < ${#queue[@]} )); do
   [[ -n "${seen[$key]:-}" ]] && continue
   seen["$key"]=1
 
-  deps="$(ldd "$current" 2>&1 || true)"
-  if grep -Eqi 'not found|cannot open shared object' <<<"$deps"; then
-    echo "Unresolved dependency while scanning $current:" >&2
-    echo "$deps" >&2
+  imports="$(objdump -p "$current" 2>/dev/null | awk '/DLL Name:/ { print $3 }' | sort -fu)"
+  while IFS= read -r dependency; do
+    [[ -n "$dependency" ]] || continue
+    if [[ -f "$bin/$dependency" ]]; then
+      queue+=("$bin/$dependency")
+      continue
+    fi
+    source="$(find_ucrt_dll "$dependency" || true)"
+    if [[ -n "$source" ]]; then
+      target="$bin/$(basename "$source")"
+      [[ -f "$target" ]] || cp -f "$source" "$target"
+      queue+=("$target")
+      continue
+    fi
+    if is_windows_system_dll "$dependency"; then
+      continue
+    fi
+    echo "Unresolved non-system PE import: $dependency (imported by $current)" >&2
     exit 1
-  fi
+  done <<<"$imports"
+done
 
-  while IFS= read -r dep; do
-    [[ -f "$dep" ]] || continue
-    case "$dep" in
-      "$ucrt_prefix"/bin/*.dll|"$ucrt_prefix"/lib/*.dll)
-        target="$bin/$(basename "$dep")"
-        if [[ ! -f "$target" ]]; then cp -f "$dep" "$target"; fi
-        queue+=("$target")
-        ;;
-      *)
-        # Windows system DLLs and API-set DLLs are supplied by Windows itself.
-        ;;
-    esac
-  done < <(
-    awk '/=>/ && $3 ~ /^\// { print $3; next } $1 ~ /^\// { print $1 }' \
-      <<<"$deps" | sort -u
-  )
+# Explicit regression guards for the exact DLLs missing in the user's Windows
+# launch attempt. A successful link is not enough unless these ship in bin/.
+for required_dll in \
+  libgcc_s_seh-1.dll \
+  libwinpthread-1.dll \
+  libstdc++-6.dll \
+  libcairo-2.dll; do
+  if [[ ! -s "$bin/$required_dll" ]]; then
+    source="$(find_ucrt_dll "$required_dll" || true)"
+    if [[ -n "$source" ]]; then cp -f "$source" "$bin/$required_dll"; fi
+  fi
+  [[ -s "$bin/$required_dll" ]] || {
+    echo "Required Windows runtime DLL was not bundled: $required_dll" >&2
+    exit 1
+  }
 done
 
 # GTK/GLib, Poppler and GtkSourceView need data files in addition to DLLs.
