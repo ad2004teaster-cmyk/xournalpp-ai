@@ -34,6 +34,8 @@ public:
     void promptCommand();
     /// If set, "Command…" opens this instead of the typing prompt (the Ask popover, with dictation)
     void setCommandOpener(std::function<void()> opener) { commandOpener = std::move(opener); }
+    /// Opens the provider connection dialog without changing the active drawing tool
+    void setConnectOpener(std::function<void()> opener) { connectOpener = std::move(opener); }
     /// What "Command…" does (the opener if set, else the typing prompt)
     void openCommand();
 
@@ -45,6 +47,7 @@ private:
     GtkToolItem* commandItem = nullptr;
     ActionHandler handler;
     std::function<void()> commandOpener;
+    std::function<void()> connectOpener;
 };
 
 }  // namespace xoj::assistant
