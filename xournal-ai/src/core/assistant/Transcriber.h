@@ -94,8 +94,9 @@ protected:
 /// Starts `command` through the owner's login shell (like the AI terminal's tabs: their PATH, ssh keys) in a process
 /// group of its own, so that ending it ends what it started too (ssh, scp)
 GSubprocess* spawnRecognizer(const std::string& command, GSubprocessFlags flags, GError** error);
-/// Signals the process group of a recognizer started by spawnRecognizer
-void signalRecognizer(GSubprocess* process, int signal);
+/// Ends a recognizer and the child processes it started, using platform-native process containment.
+enum class RecognizerSignal { terminate, force };
+void signalRecognizer(GSubprocess* process, RecognizerSignal signal);
 
 /// Writes mono 16 kHz 16-bit samples as a WAV file
 bool writeWav16k(const std::string& path, const int16_t* samples, size_t count);
