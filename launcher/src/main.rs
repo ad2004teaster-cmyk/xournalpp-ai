@@ -2,7 +2,7 @@
 
 use std::{
     env,
-    ffi::OsString,
+    ffi::{OsStr, OsString},
     fs::{self, File},
     io::{self, Cursor},
     path::{Path, PathBuf},
@@ -105,7 +105,7 @@ fn configure_runtime(root: &Path) -> Result<(), String> {
         .map_err(|e| format!("Could not read bundled image codecs: {e}"))?
         .filter_map(Result::ok)
         .map(|entry| entry.path())
-        .filter(|path| path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("dll")))
+        .filter(|path| path.extension().and_then(OsStr::to_str).is_some_and(|ext| ext.eq_ignore_ascii_case("dll")))
         .collect();
     loaders.sort();
 
