@@ -1,9 +1,18 @@
 #include "ResearchBrowser.h"
 
 #include <algorithm>  // for clamp
-#include <csignal>    // for SIGTERM, kill
-#include <fstream>    // for ifstream, ofstream
-#include <sstream>    // for ostringstream
+#include <fstream>   // for ifstream, ofstream
+#include <sstream>   // for ostringstream
+#include <cstdlib>   // for atoi
+
+#ifdef G_OS_WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <csignal>  // for SIGTERM, kill
+#endif
 
 #include <libsoup/soup.h>
 
@@ -24,6 +33,71 @@ namespace {
 constexpr const char* WINDOW_CLASS = "xournalai-research";
 const char* const USER_AGENT =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
+
+#ifdef G_OS_WIN32
+/// Windows cannot send POSIX signals. The browser is shut down through DevTools first;
+/// this is the last-resort process termination path.
+bool browserProcessAlive(int pid, const std::string& expectedExecutable) {
+    if (pid <= 0) return false;
+    HANDLE h = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, static_cast<DWORD>(pid));
+    if (!h) return false;
+    DWORD exitCode = 0;
+    bool alive = GetExitCodeProcess(h, &exitCode) && exitCode == STILL_ACTIVE;
+    if (alive) {
+        std::wstring actual(32768, L'\\0');
+        DWORD length = static_cast<DWORD>(actual.size());
+        if (!QueryFullProcessImageNameW(h, 0, actual.data(), &length)) {
+            alive = false;
+        } else {
+            actual.resize(length);
+            gchar* utf16 = g_utf8_to_utf16(expectedExecutable.c_str(), -1, nullptr, nullptr, nullptr);
+            const std::wstring expected = utf16 ? fs::path(reinterpret_cast<const wchar_t*>(utf16)).filename().wstring() : L"";
+            g_free(utf16);
+            std::wstring expectedName = expected;
+            if (!expectedName.empty() && expectedName.find(L'.') == std::wstring::npos) expectedName += L".exe";
+            const std::wstring actualName = fs::path(actual).filename().wstring();
+            alive = !expectedName.empty() &&
+                    CompareStringOrdinal(actualName.c_str(), -1, expectedName.c_str(), -1, TRUE) == CSTR_EQUAL;
+        }
+    }
+    CloseHandle(h);
+    return alive;
+}
+
+void terminateBrowserPid(int pid) {
+    if (pid <= 0) return;
+    HANDLE h = OpenProcess(PROCESS_TERMINATE, FALSE, static_cast<DWORD>(pid));
+    if (h) {
+        TerminateProcess(h, 1);
+        CloseHandle(h);
+    }
+}
+
+void rememberBrowserProcess(const fs::path& dir, GSubprocess* process, bool remoteDebugging) {
+    const char* id = process ? g_subprocess_get_identifier(process) : nullptr;
+    if (!id || !*id) return;
+    std::ofstream pidFile(dir / "xournalai-browser.pid", std::ios::trunc);
+    pidFile << id << "\\n";
+    pidFile.close();
+    const fs::path marker = dir / "xournalai-browser-debug";
+    std::error_code ec;
+    if (remoteDebugging) {
+        std::ofstream(marker).put('1');
+    } else {
+        fs::remove(marker, ec);
+    }
+}
+
+void terminateBrowserProcess(GSubprocess* process) {
+    const char* id = process ? g_subprocess_get_identifier(process) : nullptr;
+    if (id) terminateBrowserPid(std::atoi(id));
+}
+#else
+bool browserProcessAlive(int pid, const std::string&) { return pid > 0 && kill(pid, 0) == 0; }
+void terminateBrowserPid(int pid) { if (pid > 0) kill(pid, SIGTERM); }
+void rememberBrowserProcess(const fs::path&, GSubprocess*, bool) {}
+void terminateBrowserProcess(GSubprocess* process) { if (process) g_subprocess_send_signal(process, SIGTERM); }
+#endif
 
 std::string escapeQuery(const std::string& q) {
     gchar* e = g_uri_escape_string(q.c_str(), nullptr, TRUE);
@@ -139,7 +213,7 @@ ResearchBrowser::~ResearchBrowser() {
     // (the browser stays: it is a window of the owner's; the next start of the app finds it again; unless asked)
     if (process) {
         if (settings.closeOnExit) {
-            g_subprocess_send_signal(process, SIGTERM);
+            terminateBrowserProcess(process);
         }
         g_object_unref(process);
     }
@@ -313,6 +387,7 @@ void ResearchBrowser::launch(std::function<void(const std::string&)> ready) {
         g_object_unref(process);
     }
     process = p;  // (it runs on its own; it stays when the app quits, unless closeOnExit)
+    rememberBrowserProcess(dir, p, true);
     // (its first window comes to the front: the focus guard takes him back to his notes, it stays behind them)
     lastActivity = g_get_monotonic_time();
     waitForPort(100, [this, target](const std::string& error) {
@@ -393,7 +468,7 @@ void ResearchBrowser::shutDown(std::function<void(const std::string&)> done) {
             return;
         }
         if (const int pid = profilePid(); pid > 0) {
-            kill(pid, SIGTERM);
+            terminateBrowserPid(pid);
         }
         waitForExit(50, [done](bool exited) { done(exited ? "" : "the research browser did not close"); });
     };
@@ -538,6 +613,7 @@ void ResearchBrowser::launchPlain(const std::vector<std::string>& urls, std::fun
         g_object_unref(process);
     }
     process = p;
+    rememberBrowserProcess(dir, p, false);
     signInOpen = true;
     watchSignIn();
     done("");
