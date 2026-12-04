@@ -6,11 +6,6 @@
 
 #include "Json.h"  // for json
 
-#if defined(_WIN32)
-#include <windows.h>
-#include <stdexcept>
-#include <vector>
-#endif
 
 namespace xoj::mcp {
 
@@ -30,30 +25,8 @@ std::string shellArg(const std::string& s) {
 }  // namespace
 
 std::string runningExecutable() {
-#if defined(_WIN32)
-    // PathUtil::getExeFile() intentionally is not available on Windows.
-    // GetModuleFileNameW preserves Unicode paths and returns this process' actual executable.
-    std::vector<wchar_t> path(32768);
-    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
-    if (length == 0 || length >= path.size()) {
-        throw std::runtime_error("Unable to determine the running executable path");
-    }
-
-    const int utf8Length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(),
-                                                static_cast<int>(length), nullptr, 0, nullptr, nullptr);
-    if (utf8Length <= 0) {
-        throw std::runtime_error("Unable to convert the executable path to UTF-8");
-    }
-
-    std::string utf8(static_cast<size_t>(utf8Length), '\0');
-    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(), static_cast<int>(length),
-                            utf8.data(), utf8Length, nullptr, nullptr) != utf8Length) {
-        throw std::runtime_error("Unable to convert the executable path to UTF-8");
-    }
-    return utf8;
-#else
-    return Util::getExeFile().string();
-#endif
+    const auto path = Util::getExeFile().u8string();
+    return std::string(reinterpret_cast<const char*>(path.data()), path.size());
 }
 
 std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::string& token, const std::string& exe) {
