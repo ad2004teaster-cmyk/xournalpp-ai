@@ -1,0 +1,107 @@
+name: Windows x64 build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "xournal-ai/**"
+      - ".github/workflows/windows-build.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 120
+    steps:
+      - name: Fetch repository using SHA-256 Git object format
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          git init --object-format=sha256 workspace
+          git -C workspace config user.name "github-actions[bot]"
+          git -C workspace config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          $remote = "https://x-access-token:$env:GH_TOKEN@github.com/$env:GITHUB_REPOSITORY.git"
+          git -C workspace remote add origin $remote
+          git -C workspace fetch --no-tags --depth=1 origin $env:GITHUB_SHA
+          git -C workspace checkout -B build FETCH_HEAD
+
+      - name: Install MinGW64 build dependencies
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-toolchain
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-gettext
+            mingw-w64-x86_64-poppler
+            mingw-w64-x86_64-gtk3
+            mingw-w64-x86_64-libsndfile
+            mingw-w64-x86_64-libzip
+            mingw-w64-x86_64-portaudio
+            mingw-w64-x86_64-lua
+            mingw-w64-x86_64-gtksourceview4
+            mingw-w64-x86_64-imagemagick
+            mingw-w64-x86_64-qpdf
+            mingw-w64-x86_64-zstd
+            mingw-w64-x86_64-libsoup3
+
+      - name: Verify required packages
+        shell: msys2 {0}
+        working-directory: workspace/xournal-ai
+        run: |
+          set -euxo pipefail
+          pkg-config --modversion gtk+-3.0
+          pkg-config --modversion poppler-glib
+          pkg-config --modversion libsoup-3.0
+          pkg-config --modversion gtksourceview-4
+
+      - name: Configure XournalAI for Windows
+        shell: msys2 {0}
+        working-directory: workspace/xournal-ai
+        run: |
+          set -euxo pipefail
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/build/install" \
+            -DENABLE_MCP=ON \
+            -DENABLE_AI_TERMINAL=OFF \
+            -DENABLE_STT=OFF \
+            -DENABLE_CPPTRACE=OFF \
+            -DENABLE_GTEST=OFF
+
+      - name: Build
+        shell: msys2 {0}
+        working-directory: workspace/xournal-ai
+        run: |
+          set -euxo pipefail
+          cmake --build build --parallel 2
+
+      - name: Install into staging directory
+        shell: msys2 {0}
+        working-directory: workspace/xournal-ai
+        run: |
+          set -euxo pipefail
+          cmake --build build --target install
+          test -f build/xournalpp.exe
+          test -d build/install
+
+      - name: Upload Windows build validation artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: XournalAI-Windows-x64-build-validation
+          path: |
+            workspace/xournal-ai/build/xournalpp.exe
+            workspace/xournal-ai/build/install/**
+          if-no-files-found: error
+          compression-level: 6
