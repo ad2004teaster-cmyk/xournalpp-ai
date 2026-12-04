@@ -103,7 +103,30 @@ auto Util::getExePath() -> fs::path {
     return fs::path{std::string(result.data(), as_unsigned(std::max(ssize_t{0}, count)))}.parent_path();
 }
 
+#endif
+#endif
+
 auto Util::getExeFile() -> fs::path {
+#ifdef _WIN32
+    // Use the wide Win32 API so executable paths containing non-ASCII characters remain intact.
+    std::vector<wchar_t> buffer(32768, L'\\0');
+    const DWORD length = GetModuleFileNameW(nullptr, buffer.data(), static_cast<DWORD>(buffer.size()));
+    if (length == 0 || length >= buffer.size()) {
+        throw std::runtime_error("Could not determine the running executable path");
+    }
+    return fs::path(std::wstring(buffer.data(), length));
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    if (size == 0) {
+        return fs::path("xournalpp");
+    }
+    std::vector<char> buffer(size + 1, '\\0');
+    if (_NSGetExecutablePath(buffer.data(), &size) != 0) {
+        return fs::path("xournalpp");
+    }
+    return fs::path(buffer.data());
+#else
     std::array<char, PATH_MAX> result{};
     ssize_t count = readlink("/proc/self/exe", result.data(), PATH_MAX);
     std::string path(result.data(), as_unsigned(std::max(ssize_t{0}, count)));
@@ -112,9 +135,8 @@ auto Util::getExeFile() -> fs::path {
         path.resize(path.size() - deleted.size());
     }
     return path.empty() ? fs::path("xournalpp") : fs::path(path);
+#endif
 }
-#endif
-#endif
 
 
 /**
