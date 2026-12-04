@@ -1,4 +1,5 @@
 #include "McpServer.h"
+#include "ConnectSnippets.h"
 
 #include <glib.h>  // for g_message
 
@@ -9,7 +10,6 @@
 #include "control/Control.h"            // for Control
 #include "control/settings/Settings.h"  // for Settings
 #include "tools/Tools.h"
-#include "util/PathUtil.h"  // for getExeFile
 
 #include "ElementJson.h"  // for audioFolderProvider
 #include "McpHttpServer.h"
@@ -166,7 +166,7 @@ void McpServer::start() {
     {
         assistant::CompanionSetup setup;
         setup.port = options.port;
-        setup.executable = Util::getExeFile().string();
+        setup.executable = runningExecutable();
         assistant::Companion::ensure(setup);
     }
 #ifdef ENABLE_AI_TERMINAL
