@@ -208,7 +208,19 @@ void registerImportTools(McpServer& server) {
             }
         } else {  // pdf
             GError* err = nullptr;
-            gchar* uri = g_filename_to_uri(source.c_str(), nullptr, nullptr);
+            // std::filesystem::path uses wchar_t on Windows; GLib filename APIs use UTF-8 there.
+            const std::string sourceUtf8 = toUtf8(source);
+            gchar* uri = g_filename_to_uri(sourceUtf8.c_str(), nullptr, &err);
+            if (!uri) {
+                std::string msg = err ? err->message : "could not convert the PDF path to a URI";
+                if (err) {
+                    g_error_free(err);
+                }
+                if (temporary) {
+                    fs::remove(source);
+                }
+                throw ToolError("Could not open the PDF: " + msg);
+            }
             PopplerDocument* pdf = poppler_document_new_from_file(uri, nullptr, &err);
             g_free(uri);
             if (!pdf) {
