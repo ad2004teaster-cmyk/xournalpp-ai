@@ -6,7 +6,7 @@ set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
-set(GGML_NATIVE ON CACHE BOOL "" FORCE)  # a personal build: use this CPU's instruction set
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)  # portable x64 binary: never specialize for the CI runner CPU
 FetchContent_Declare(
         whisper
         GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git

@@ -34,6 +34,29 @@ constexpr const char* WINDOW_CLASS = "xournalai-research";
 const char* const USER_AGENT =
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/154.0.0.0 Safari/537.36";
 
+std::string defaultBrowserExecutable() {
+#ifdef G_OS_WIN32
+    std::vector<fs::path> candidates;
+    for (const char* key: {"PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"}) {
+        if (const char* root = g_getenv(key); root && *root) {
+            candidates.push_back(fs::path(root) / "Google" / "Chrome" / "Application" / "chrome.exe");
+        }
+    }
+    for (const char* key: {"PROGRAMFILES", "PROGRAMFILES(X86)"}) {
+        if (const char* root = g_getenv(key); root && *root) {
+            candidates.push_back(fs::path(root) / "Microsoft" / "Edge" / "Application" / "msedge.exe");
+        }
+    }
+    for (const auto& path: candidates) {
+        std::error_code ec;
+        if (fs::is_regular_file(path, ec)) return path.string();
+    }
+    return "chrome.exe";
+#else
+    return "google-chrome";
+#endif
+}
+
 #ifdef G_OS_WIN32
 /// Windows cannot send POSIX signals. The browser is shut down through DevTools first;
 /// this is the last-resort process termination path.
@@ -151,6 +174,7 @@ std::string readExpression(size_t maxChars) {
 
 ResearchBrowser::Settings ResearchBrowser::Settings::fromJson(const json& j, const fs::path& dataDir) {
     Settings s;
+    s.chrome = defaultBrowserExecutable();
     s.profileDir = dataDir / "research-browser";
     s.search = {{"web", "https://www.google.com/search?q={q}"},
                 {"images", "https://www.google.com/search?tbm=isch&q={q}"},
@@ -195,6 +219,9 @@ ResearchBrowser::Settings ResearchBrowser::Settings::fromJson(const json& j, con
 }
 
 ResearchBrowser::ResearchBrowser(Settings s, GtkWindow* window): settings(std::move(s)), appWindow(window) {
+#ifdef G_OS_WIN32
+    if (settings.chrome == "google-chrome") settings.chrome = defaultBrowserExecutable();
+#endif
     session = soup_session_new();
     soup_session_set_timeout(session, 20);
 }

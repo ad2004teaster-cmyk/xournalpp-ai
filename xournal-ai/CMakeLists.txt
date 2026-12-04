@@ -231,10 +231,6 @@ endif ()
 
 # xournalai Ask: a local speech-to-text helper (whisper.cpp) for spoken requests
 option(ENABLE_STT "Local speech-to-text helper for the assistant's Ask (whisper.cpp; xournalai)" ON)
-if (ENABLE_STT AND NOT ENABLE_AI_TERMINAL)
-    message(STATUS "Speech-to-text needs the AI assistant: disabled")
-    set(ENABLE_STT OFF)
-endif ()
 if (ENABLE_STT)
     pkg_check_modules(PortAudio REQUIRED IMPORTED_TARGET "portaudio-2.0 >= 19")
     message(STATUS "Enable local speech-to-text helper")

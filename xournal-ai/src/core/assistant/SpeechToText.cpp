@@ -1,6 +1,14 @@
 #include "SpeechToText.h"
 
 #include <utility>  // for move
+#include <vector>   // for module path
+
+#ifdef G_OS_WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include <glib.h>
 #include <glib/gstdio.h>  // for g_rename, g_remove
@@ -76,7 +84,24 @@ std::string SpeechToText::modelPath() const {
 }
 
 std::string SpeechToText::helperPath() {
-    // Next to the app (installed together), else on the PATH
+    // Next to the app (installed together), else on the PATH.
+#ifdef G_OS_WIN32
+    std::vector<wchar_t> module(32768, L'\0');
+    const DWORD length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    if (length > 0 && length < module.size()) {
+        if (gchar* self = g_utf16_to_utf8(reinterpret_cast<const gunichar2*>(module.data()), -1, nullptr, nullptr, nullptr)) {
+            gchar* dir = g_path_get_dirname(self);
+            gchar* p = g_build_filename(dir, "xournalai-stt.exe", nullptr);
+            std::string s = g_file_test(p, G_FILE_TEST_IS_EXECUTABLE) ? p : "";
+            g_free(p);
+            g_free(dir);
+            g_free(self);
+            if (!s.empty()) return s;
+        }
+    }
+    gchar* p = g_find_program_in_path("xournalai-stt.exe");
+    if (!p) p = g_find_program_in_path("xournalai-stt");
+#else
     if (gchar* self = g_file_read_link("/proc/self/exe", nullptr)) {
         gchar* dir = g_path_get_dirname(self);
         gchar* p = g_build_filename(dir, "xournalai-stt", nullptr);
@@ -84,11 +109,10 @@ std::string SpeechToText::helperPath() {
         g_free(p);
         g_free(dir);
         g_free(self);
-        if (!s.empty()) {
-            return s;
-        }
+        if (!s.empty()) return s;
     }
     gchar* p = g_find_program_in_path("xournalai-stt");
+#endif
     std::string s = p ? p : "";
     g_free(p);
     return s;
@@ -150,9 +174,14 @@ void SpeechToText::download() {
     const std::string url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-" + modelName + ".bin";
     const std::string part = modelPath() + ".part";
     GError* err = nullptr;
+#ifdef G_OS_WIN32
+    constexpr const char* curlExecutable = "curl.exe";
+#else
+    constexpr const char* curlExecutable = "curl";
+#endif
     downloader = g_subprocess_new(
             static_cast<GSubprocessFlags>(G_SUBPROCESS_FLAGS_STDOUT_SILENCE | G_SUBPROCESS_FLAGS_STDERR_SILENCE), &err,
-            "curl", "-sfL", "-o", part.c_str(), url.c_str(), nullptr);
+            curlExecutable, "-sfL", "-o", part.c_str(), url.c_str(), nullptr);
     if (!downloader) {
         lastProblem = std::string("could not download the speech model: ") + (err ? err->message : "no curl");
         g_clear_error(&err);
