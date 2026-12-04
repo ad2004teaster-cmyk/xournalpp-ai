@@ -78,6 +78,20 @@ claude mcp add -s user xournalai -- /path/to/xournalpp --mcp-stdio
 This uses the unmodified Claude Code CLI and its own account authentication. xournalai does not receive or store
 Claude credentials or session tokens.
 
+### Keep the canvas assistant running
+
+After the provider is configured and signed in, start its interactive CLI and paste the **Canvas assistant prompt**
+from *AI Agent → Connect an Agent…*. It tells the agent to:
+
+1. Read the current document-change cursor with `changes_get`.
+2. Wait for new drawing and AI toolbar intents with `wait_for_user`.
+3. Handle explicit `intent` events on the requested page/region, using native editable elements and the app's
+   transaction tools.
+4. Return to waiting after each task.
+
+Keep that provider session open while using the AI toolbar. The app records toolbar requests in its event log; the
+connected agent receives them through MCP. This is a user-controlled external agent session, not a hidden browser bot.
+
 ## OpenCode — `opencode.json`
 ```json
 {
