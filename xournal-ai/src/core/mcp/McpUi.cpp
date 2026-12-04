@@ -3767,7 +3767,9 @@ void McpUi::showConnect() {
     g_object_set(box, "margin", 12, nullptr);
     GtkWidget* intro = gtk_label_new(
             "Other agents can use xournalai at the same time as the built-in assistant: to read and render your "
-            "pages, or to draw. Pick your agent, copy, and run or paste it once.");
+            "pages, or to draw. Pick your client, copy, and run or paste its MCP setup once. For personal accounts, "
+            "use the official Codex, Antigravity CLI, or Claude Code sign-in; provider credentials stay with that "
+            "client and no API key is needed where the provider includes account-based access.");
     gtk_label_set_line_wrap(GTK_LABEL(intro), true);
     gtk_label_set_max_width_chars(GTK_LABEL(intro), 70);
     gtk_label_set_xalign(GTK_LABEL(intro), 0);
