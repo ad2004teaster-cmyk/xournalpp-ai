@@ -34,7 +34,7 @@ jobs:
           git -C workspace fetch --no-tags --depth=1 origin $env:GITHUB_SHA
           git -C workspace checkout -B build FETCH_HEAD
 
-      - name: Install MinGW64 build dependencies
+      - name: Install UCRT64 build dependencies
         uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
