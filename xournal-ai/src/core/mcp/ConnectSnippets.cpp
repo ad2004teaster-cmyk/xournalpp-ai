@@ -45,7 +45,7 @@ std::string runningExecutable() {
         throw std::runtime_error("Unable to convert the executable path to UTF-8");
     }
 
-    std::string utf8(static_cast<size_t>(utf8Length), '\\0');
+    std::string utf8(static_cast<size_t>(utf8Length), '\0');
     if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(), static_cast<int>(length),
                             utf8.data(), utf8Length, nullptr, nullptr) != utf8Length) {
         throw std::runtime_error("Unable to convert the executable path to UTF-8");
@@ -78,7 +78,7 @@ std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::s
              httpJson.dump(2)},
             {"url", "URL and header",
              "For anything else: MCP Streamable HTTP at this URL, with this header on every request.",
-             "URL:    " + url + "\\nHeader: " + header},
+             "URL:    " + url + "\nHeader: " + header},
             {"claude-stdio", "Claude Code (stdio, recommended)",
              "Run once in a terminal; xournalai is then available in all your Claude Code projects.",
              "claude mcp add -s user xournalai -- " + e + " --mcp-stdio"},
