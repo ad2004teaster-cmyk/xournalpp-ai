@@ -3097,6 +3097,7 @@ void McpUi::buildToolbar() {
     }
     aiToolbar = std::make_unique<assistant::AiToolbar>(
             mainBox, position, [this](const std::string& kind, const std::string& text) { aiAction(kind, text); });
+    aiToolbar->setConnectOpener([this] { showConnect(); });
     // The tools used most, as big buttons; the AI ones are run here, the rest by the app's own actions
     quickTools = std::make_unique<assistant::QuickTools>(
             server.getControl(), Util::getConfigFile("quick-tools.json"), [this](const std::string& id) {
