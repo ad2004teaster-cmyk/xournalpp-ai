@@ -98,7 +98,15 @@ done
 # Do not rely on ldd alone: depending on the MSYS2 environment, ldd may resolve
 # against PATH without exposing the exact DLLs that must ship beside the EXE.
 is_windows_system_dll() {
-  local name="${1,,}"
+  local name="${1,,}" windows_root system_dir
+  # Prefer the actual Windows image's system directory over an ever-growing
+  # hand-maintained list: DLLs present in System32/SysWOW64 are OS components.
+  windows_root="$(cygpath -u "${WINDIR:-C:/Windows}")"
+  for system_dir in "$windows_root/System32" "$windows_root/SysWOW64"; do
+    if [[ -f "$system_dir/$name" ]]; then
+      return 0
+    fi
+  done
   case "$name" in
     api-ms-win-*|ext-ms-win-*|kernel32.dll|kernelbase.dll|ntdll.dll|user32.dll|gdi32.dll|gdi32full.dll|advapi32.dll|shell32.dll|ole32.dll|oleaut32.dll|comdlg32.dll|comctl32.dll|ws2_32.dll|winmm.dll|version.dll|imm32.dll|shlwapi.dll|setupapi.dll|winspool.drv|dnsapi.dll|secur32.dll|crypt32.dll|bcrypt.dll|bcryptprimitives.dll|rpcrt4.dll|dbghelp.dll|uxtheme.dll|dwmapi.dll|dwrite.dll|d2d1.dll|windowscodecs.dll|gdiplus.dll|wininet.dll|winhttp.dll|msimg32.dll|normaliz.dll|iphlpapi.dll|powrprof.dll|psapi.dll|userenv.dll|mpr.dll|netapi32.dll|wtsapi32.dll|wintrust.dll|imagehlp.dll|msvcrt.dll|ucrtbase.dll|sechost.dll|cfgmgr32.dll|combase.dll|clbcatq.dll|profapi.dll|kernel.appcore.dll|textinputframework.dll|coremessaging.dll|coreuicomponents.dll|oleacc.dll|uiautomationcore.dll|win32u.dll|cryptbase.dll|wldp.dll|wer.dll)
       return 0 ;;
