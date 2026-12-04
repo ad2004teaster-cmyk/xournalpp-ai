@@ -7,6 +7,11 @@ set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(WHISPER_SDL2 OFF CACHE BOOL "" FORCE)
 set(GGML_NATIVE OFF CACHE BOOL "" FORCE)  # portable x64 binary: never specialize for the CI runner CPU
+# GGML_NATIVE=OFF alone enables optional ISA flags on a native build. Keep the helper
+# on the x86-64 baseline so it runs on older Windows 11 hardware too.
+foreach(isa IN ITEMS GGML_SSE42 GGML_AVX GGML_AVX2 GGML_BMI2 GGML_FMA GGML_F16C)
+    set(${isa} OFF CACHE BOOL "" FORCE)
+endforeach()
 FetchContent_Declare(
         whisper
         GIT_REPOSITORY https://github.com/ggml-org/whisper.cpp.git
