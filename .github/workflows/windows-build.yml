@@ -55,6 +55,15 @@ jobs:
             mingw-w64-x86_64-qpdf
             mingw-w64-x86_64-zstd
             mingw-w64-x86_64-libsoup3
+            mingw-w64-x86_64-gobject-introspection-runtime
+            mingw-w64-x86_64-lua-luarocks
+
+      - name: Install LuaGObject runtime used by bundled Lua plugins
+        shell: msys2 {0}
+        working-directory: workspace/xournal-ai
+        run: |
+          set -euxo pipefail
+          luarocks install --lua-version=5.5 LuaGObject
 
       - name: Verify required packages
         shell: msys2 {0}
