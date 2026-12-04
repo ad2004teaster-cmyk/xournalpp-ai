@@ -8,7 +8,7 @@
 
 Build a complete Windows 11 x64 desktop application based on XournalAI, retaining the original Xournal++ note-taking, handwriting, drawing and PDF-annotation workflows while making the AI/MCP integration work natively on Windows.
 
-The intended distribution target is a **single portable EXE**. That packaging target is not complete. Until a tested release is published, there is no official Windows binary from this repository.
+The intended distribution target is a **single portable EXE**. A Rust self-extracting launcher has been added to the build pipeline, but it has not yet passed clean-machine launch and functional testing. Until those tests pass and a release is published, there is no stable Windows release from this repository.
 
 ## Upstream project
 
@@ -23,19 +23,19 @@ The application source lives in [`xournal-ai/`](./xournal-ai/). Read its [upstre
 
 | Area | Current status |
 |---|---|
-| Windows x64 compilation | In progress; CI has not completed successfully yet |
-| GTK3 / MSYS2 UCRT64 toolchain | Configured in GitHub Actions |
-| MCP HTTP server and stdio bridge | Windows compatibility work in progress; not yet fully validated |
+| Windows x64 compilation | Successful in CI build #38; runtime staging is being strengthened |
+| GTK3 / MSYS2 UCRT64 toolchain | Configured; full dependency collection and data-file checks are under validation |
+| MCP HTTP server and stdio bridge | Windows compatibility changes compile; end-to-end transport tests remain outstanding |
 | Speech-to-text (STT) | Enabled in the CI configuration; runtime still needs Windows testing |
 | Built-in AI terminal | Disabled in the current Windows build configuration because the upstream VTE terminal dependency is not supported by this Windows setup |
-| Portable single-file EXE | Not implemented / not released |
-| Arabic handwritten-stroke generation and RTL layout | A project goal; not yet claimed as complete or validated |
+| Portable single-file EXE | Rust self-extracting launcher and embedded-payload build added; clean-machine launch test still required |
+| Arabic handwritten-stroke generation and RTL layout | Not complete; Latin editable-stroke renderer exists upstream, Arabic shaping/glyph coverage and integrated UI remain work items |
 
 ## Building on Windows
 
 The supported CI build environment currently uses **MSYS2 UCRT64** with CMake and Ninja. This is intentional: the application depends on GTK3 and its native ecosystem, so changing compilers alone does not remove Windows-specific source incompatibilities.
 
-The canonical build configuration is maintained in [`.github/workflows/windows-build.yml`](./.github/workflows/windows-build.yml). A green workflow is required before calling the Windows build successful. A successful compile alone is not a release: staging, runtime dependency checks, application launch tests and packaging still need to pass.
+The canonical build configuration is maintained in [`.github/workflows/windows-build.yml`](./.github/workflows/windows-build.yml). A successful compile was recorded in CI build #37, and build #38 also completed runtime DLL staging and artifact upload. The stricter GTK/GIO/LuaGObject data checks and Rust single-file launcher are now being validated in CI. A successful compile or a generated EXE alone is not a release: clean Windows 11 launch, drawing, PDF, MCP, AI authoring, undo/redo and shutdown tests must pass.
 
 ## Development principles
 
