@@ -11,6 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use zip::ZipArchive;
+use std::os::windows::process::CommandExt;
 
 const PAYLOAD: &[u8] = include_bytes!("../payload.zip");
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
