@@ -23,6 +23,24 @@ The latest successful build is [GitHub Actions run #47](https://github.com/ad200
 
 A successful CI build proves that the source compiled and the package was assembled; it does not prove that the GUI launches or that every feature works on a clean Windows 11 machine. Do not treat the candidate artifact as a stable release.
 
+## AI accounts without API keys
+
+The application exposes its document tools through a local, token-protected MCP server. To use personal/free
+consumer accounts without API keys, connect through each provider's own first-party CLI:
+
+- **ChatGPT Free:** OpenAI Codex CLI, signed in with the user's ChatGPT account.
+- **Google Gemini free account:** Google Antigravity CLI (`agy`). Google retired the individual/free Gemini CLI
+  sign-in path on 18 June 2026.
+- **Claude account:** the unmodified Claude Code CLI, signed in through its own account flow.
+
+The CLI owns its OAuth/browser login and stores its own credentials. xournalai only provides the MCP tools; it does
+not collect provider passwords, browser cookies, OAuth tokens, or session files. If Firefox is the system default
+browser, the official sign-in flow can open Firefox.
+
+Use **AI Agent → Connect an Agent…** or the toolbar's **Connect AI** button for the per-client MCP configuration.
+See [MCP client setup](./xournal-ai/docs/mcp/CLIENTS.md) for the current steps and limitations. Browser-page automation
+of consumer chat sites is deliberately not used: it is brittle and can violate provider rules.
+
 ## Get the build candidate
 
 Open [run #47 artifacts](https://github.com/ad2004teaster/xournalpp-ai/actions/runs/47418729637) and download **XournalAI-Windows-x64-portable-exe-candidate**. The artifact is a ZIP container holding one `XournalAI.exe`; the intended end-user deliverable remains one EXE, not a ZIP installer.
