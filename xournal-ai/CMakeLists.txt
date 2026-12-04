@@ -142,6 +142,10 @@ endif()
 
 set(pkg-module-spec "")
 list(APPEND pkg-module-spec "glib-2.0 >= 2.32.0")
+if (WIN32)
+  # Windows-specific GIO stream API used by the MCP stdio bridge.
+  list(APPEND pkg-module-spec "gio-windows-2.0")
+endif (WIN32)
 list(APPEND pkg-module-spec "gtk+-3.0 >= 3.18.9")
 list(APPEND pkg-module-spec "poppler-glib >= 0.41.0")
 if (APPLE)
