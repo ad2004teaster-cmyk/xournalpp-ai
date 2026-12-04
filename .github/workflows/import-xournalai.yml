@@ -1,0 +1,62 @@
+name: Import upstream XournalAI source
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/import-xournalai.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: import-xournalai-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out this repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Import the pinned upstream source as a real subtree
+        shell: bash
+        env:
+          UPSTREAM_COMMIT: afd201eabefbf3bb4039feef3cbace4b09006775
+        run: |
+          set -euo pipefail
+
+          if [[ -f xournal-ai/CMakeLists.txt ]]; then
+            echo "The upstream source is already present; refusing to overwrite it."
+            exit 0
+          fi
+
+          # Move project-specific planning files out of the upstream source directory.
+          mkdir -p docs
+          git mv xournal-ai/README.md README.XOURNAL-AI-PLAN.md
+          git mv xournal-ai/docs/AI_HANDWRITING_DESIGN.md docs/AI_HANDWRITING_DESIGN.md
+          rmdir xournal-ai/docs
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git remote add upstream https://github.com/korobool/xournalai.git
+          git fetch --no-tags upstream "${UPSTREAM_COMMIT}"
+
+          # This copies the complete upstream snapshot into xournal-ai/ and records
+          # a subtree merge, while preserving the upstream LICENSE and AUTHORS files.
+          git subtree add --prefix=xournal-ai upstream "${UPSTREAM_COMMIT}" --squash
+
+          git push origin "HEAD:${GITHUB_REF_NAME}"
+
+      - name: Verify imported source files
+        run: |
+          test -f xournal-ai/CMakeLists.txt
+          test -f xournal-ai/LICENSE
+          test -f xournal-ai/AUTHORS
+          test -f xournal-ai/README.md
+          echo "Upstream source import verified."
