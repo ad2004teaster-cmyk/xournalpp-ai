@@ -38,6 +38,7 @@
 #include <cstring>             // for memcpy
 #include <deque>               // for deque
 #include <fstream>             // for ifstream
+#include <filesystem>           // for u8path, create_directories
 #include <iostream>            // for cin
 #include <iterator>            // for istreambuf_iterator
 #include <mutex>               // for mutex
@@ -69,7 +70,7 @@ void error(const std::string& message) { emit({{"event", "error"}, {"message", m
 
 /// Mono float samples at 16 kHz from a 16-bit PCM WAV file (any rate / channel count); empty on failure
 std::vector<float> readWav(const std::string& path, std::string& why) {
-    std::ifstream in(path, std::ios::binary);
+    std::ifstream in(std::filesystem::u8path(path), std::ios::binary);
     std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     auto u16 = [&](size_t o) {
         return static_cast<uint16_t>(static_cast<uint8_t>(bytes[o]) | (static_cast<uint8_t>(bytes[o + 1]) << 8));
@@ -123,12 +124,40 @@ std::vector<float> readWav(const std::string& path, std::string& why) {
     return {};
 }
 
-/// ~/.cache/xournalai (or $XDG_CACHE_HOME/xournalai)
+/// Per-user cache directory. On Windows use LOCALAPPDATA rather than assuming HOME exists.
 std::string cacheDir() {
+#if defined(_WIN32)
+    const char* base = getenv("LOCALAPPDATA");
+    if (!base || !*base) {
+        base = getenv("APPDATA");
+    }
+    if (!base || !*base) {
+        return {};
+    }
+    const std::string dir = std::string(base) + "/xournalai/cache";
+#else
     const char* home = getenv("HOME");
-    return getenv("XDG_CACHE_HOME") ? std::string(getenv("XDG_CACHE_HOME")) + "/xournalai" :
-           home                     ? std::string(home) + "/.cache/xournalai" :
-                                      std::string();
+    const char* xdg = getenv("XDG_CACHE_HOME");
+    const std::string dir = xdg && *xdg ? std::string(xdg) + "/xournalai" :
+                            home && *home ? std::string(home) + "/.cache/xournalai" :
+                                            std::string();
+#endif
+    if (dir.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    std::filesystem::create_directories(std::filesystem::u8path(dir), ec);
+    return ec ? std::string() : dir;
+}
+
+/// Open a UTF-8 path without losing non-ASCII Windows usernames.
+FILE* openFile(const std::string& path, const char* mode) {
+#if defined(_WIN32)
+    const auto native = std::filesystem::u8path(path);
+    return _wfopen(native.c_str(), mode[0] == 'a' ? L"a" : L"wb");
+#else
+    return fopen(path.c_str(), mode);
+#endif
 }
 
 /// Diagnostics: speech.log in the cache folder (one line per clip, shared with the app)
@@ -137,7 +166,7 @@ void logLine(const std::string& text) {
     if (dir.empty()) {
         return;
     }
-    if (FILE* f = fopen((dir + "/speech.log").c_str(), "a")) {
+    if (FILE* f = openFile(dir + "/speech.log", "a")) {
         const auto now = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
         char stamp[32];
         strftime(stamp, sizeof stamp, "%H:%M:%S", localtime(&now));
@@ -148,7 +177,7 @@ void logLine(const std::string& text) {
 
 /// Keeps a clip judged silent (for diagnosis): 16-bit mono 16 kHz WAV
 void saveWav(const std::string& path, const std::vector<float>& pcm) {
-    FILE* f = fopen(path.c_str(), "wb");
+    FILE* f = openFile(path, "wb");
     if (!f) {
         return;
     }
