@@ -8,11 +8,16 @@
 #include <vector>   // for vector
 
 #include <glib.h>
+#if defined(_WIN32)
+#define NOMINMAX
+#include <windows.h>
+#else
 #include <unistd.h>  // for _exit
+#endif
 #include <gtk/gtk.h>
 
 #include "control/CrashHandler.h"  // for rescueSave, crashing
-#include "util/PathUtil.h"         // for getExeFile
+
 #include "util/StallWatch.h"       // for setHangHandler
 
 #ifdef GDK_WINDOWING_X11
@@ -44,6 +49,35 @@ void relaunch() {
         g_warning("Not restarting xournalai again (restarted %d times in a row after a frozen display)", n);
         return;
     }
+#if defined(_WIN32)
+    // Windows does not expose Util::getExeFile(); obtain the current image path using
+    // the wide Win32 API so non-ASCII Windows usernames are preserved.
+    std::vector<wchar_t> module(32768, L'\\0');
+    const DWORD length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
+    if (length == 0 || length >= module.size()) {
+        g_warning("Could not restart xournalai: GetModuleFileNameW failed (%lu)", GetLastError());
+        return;
+    }
+    gchar* utf8 = g_utf16_to_utf8(reinterpret_cast<const gunichar2*>(module.data()),
+                                  static_cast<glong>(length), nullptr, nullptr, nullptr);
+    if (!utf8) {
+        g_warning("Could not restart xournalai: executable path is not valid UTF-16");
+        return;
+    }
+    const std::string self(utf8);
+    g_free(utf8);
+    gchar* argv[] = {const_cast<gchar*>(self.c_str()), nullptr};
+    gchar** envp = g_get_environ();
+    envp = g_environ_setenv(envp, "XOURNALAI_RELAUNCHES", std::to_string(n + 1).c_str(), TRUE);
+    GError* err = nullptr;
+    if (!g_spawn_async(nullptr, argv, envp, G_SPAWN_DEFAULT, nullptr, nullptr, nullptr, &err)) {
+        g_warning("Could not restart xournalai: %s", err ? err->message : "?");
+        g_clear_error(&err);
+    } else {
+        g_message("Restarting xournalai after display recovery: %s", self.c_str());
+    }
+    g_strfreev(envp);
+#else
     // (not /proc/self/exe as it is: after an update replaced the binary it ends in " (deleted)", and the restart
     // silently failed, 2026-10-17 23:04)
     const std::string self = Util::getExeFile().string();
@@ -63,6 +97,7 @@ void relaunch() {
         g_message("Restarting xournalai in 2 s (the rescued document will be offered): %s", self.c_str());
     }
     g_free(exe);
+#endif
 }
 }  // namespace
 
