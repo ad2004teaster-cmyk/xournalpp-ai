@@ -51,6 +51,7 @@ def main() -> int:
         required = {
             "bin/xournalpp.exe",
             "bin/xournalpp-wrapper.exe",
+            "bin/xournalai-stt.exe",
             "bin/gdk-pixbuf-query-loaders.exe",
             "bin/gspawn-win64-helper.exe",
             "bin/gspawn-win64-helper-console.exe",
