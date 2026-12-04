@@ -117,6 +117,16 @@ jobs:
           test -f build/xournalpp.exe
           test -d build/install
 
+      - name: Stage the complete GTK and UCRT64 runtime
+        shell: msys2 {0}
+        working-directory: workspace
+        run: |
+          set -euxo pipefail
+          bash tools/windows/package-runtime.sh xournal-ai/build/install
+          test -s xournal-ai/build/install/bin/xournalpp.exe
+          test -s xournal-ai/build/install/WINDOWS-RUNTIME-MANIFEST.txt
+          grep -q 'DLL count:' xournal-ai/build/install/WINDOWS-RUNTIME-MANIFEST.txt
+
       - name: Upload Windows build validation artifact
         uses: actions/upload-artifact@v6
         with:
