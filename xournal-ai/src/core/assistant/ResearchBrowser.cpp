@@ -571,7 +571,8 @@ or the side panel) and sign in there too.</li>
 </ol>
 </main></body></html>
 )";
-    return page.string();
+    const auto utf8 = page.u8string();
+    return std::string(reinterpret_cast<const char*>(utf8.data()), utf8.size());
 }
 
 void ResearchBrowser::signIn(std::function<void(const std::string&)> done) {
@@ -583,7 +584,17 @@ void ResearchBrowser::signIn(std::function<void(const std::string&)> done) {
         done("the research browser is starting: try again in a moment");
         return;
     }
-    std::vector<std::string> urls = {"file://" + setupPage()};
+    GError* uriError = nullptr;
+    gchar* setupUri = g_filename_to_uri(setupPage().c_str(), nullptr, &uriError);
+    if (!setupUri) {
+        const std::string message = std::string("could not open the sign-in instructions: ") +
+                                   (uriError ? uriError->message : "invalid file path");
+        g_clear_error(&uriError);
+        done(message);
+        return;
+    }
+    std::vector<std::string> urls = {setupUri};
+    g_free(setupUri);
     if (settings.offerExtension && !extensionInstalled()) {
         urls.push_back(std::string("https://chromewebstore.google.com/detail/") + EXTENSION_ID);
     }
