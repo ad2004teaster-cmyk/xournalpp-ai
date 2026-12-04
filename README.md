@@ -1,54 +1,56 @@
-# Xournal++ AI — Windows Port
+# XournalAI — Windows 11 x64 port
 
-> **Status: experimental development. No working Windows release is available yet.**
->
-> This repository is a Windows-focused port and integration effort around [XournalAI](./xournal-ai/), an experimental AI-enabled fork of [Xournal++](https://github.com/xournalpp/xournalpp). The Windows build is still being brought up. CI failures are tracked and fixed as they are found; do not treat this repository as a stable application or download page.
+> **Status: experimental validation. CI build #47 successfully compiled, staged and packaged a single-file EXE candidate. It is not yet a verified Windows release.**
 
-## Project goal
+This repository ports [XournalAI](./xournal-ai/), an AI-enabled Xournal++ fork, to Windows 11 x64. The product target is a complete, reliable notebook application with native pen input, PDF annotation, AI/MCP tools and a single portable EXE.
 
-Build a complete Windows 11 x64 desktop application based on XournalAI, retaining the original Xournal++ note-taking, handwriting, drawing and PDF-annotation workflows while making the AI/MCP integration work natively on Windows.
+## Current verified status
 
-The intended distribution target is a **single portable EXE**. A Rust self-extracting launcher has been added to the build pipeline, but it has not yet passed clean-machine launch and functional testing. Until those tests pass and a release is published, there is no stable Windows release from this repository.
+The latest successful build is [GitHub Actions run #47](https://github.com/ad2004teaster/xournalpp-ai/actions/runs/47418729637), commit `7817b7f`.
 
-## Upstream project
-
-The application source lives in [`xournal-ai/`](./xournal-ai/). Read its [upstream-derived project documentation](./xournal-ai/README.md) for the application architecture, features, MCP tools, permissions and Linux development instructions.
-
-- [XournalAI source](./xournal-ai/)
-- [XournalAI documentation](./xournal-ai/README.md)
-- [Windows build workflow](./.github/workflows/windows-build.yml)
-- [Build history and logs](../../actions)
-
-## Windows port status
-
-| Area | Current status |
+| Area | Evidence / status |
 |---|---|
-| Windows x64 compilation | Successful in CI build #38; runtime staging is being strengthened |
-| GTK3 / MSYS2 UCRT64 toolchain | Configured; full dependency collection and data-file checks are under validation |
-| MCP HTTP server and stdio bridge | Windows compatibility changes compile; end-to-end transport tests remain outstanding |
-| AI provider/account integration | MCP supports external compatible agents; built-in ChatGPT/Claude/Gemini account sign-in is not implemented |
-| Speech-to-text (STT) | Enabled in the CI configuration; runtime still needs Windows testing |
-| Built-in AI terminal | Disabled in the current Windows build configuration because the upstream VTE terminal dependency is not supported by this Windows setup |
-| Portable single-file EXE | Rust self-extracting launcher and embedded-payload build added; clean-machine launch test still required |
-| Arabic handwritten-stroke generation and RTL layout | Not complete; Latin editable-stroke renderer exists upstream, Arabic shaping/glyph coverage and integrated UI remain work items |
+| Windows x64 C++ build | Passed in run #47 |
+| Runtime dependency staging | Passed PE import audit and required GTK/GIO/LuaGObject data checks in run #47 |
+| Rust single-file launcher | Release build passed in run #47 |
+| Portable EXE artifact | Uploaded: `XournalAI-Windows-x64-portable-exe-candidate` (about 99.7 MB) |
+| Clean Windows launch | **Not yet tested** |
+| GUI, pen/stylus, PDF, save/reopen | **Not yet tested on Windows** |
+| MCP HTTP/stdio end-to-end on Windows | **Not yet tested** |
+| STT and Lua plugin execution on Windows | **Not yet tested** |
+| Embedded VTE/agent terminal | Disabled in the current Windows configuration; Windows replacement remains planned |
+| AI handwritten notes | Existing upstream Latin vector-stroke renderer can be reused; integrated UI and complete Arabic RTL handwriting remain unfinished |
 
-## Building on Windows
+A successful CI build proves that the source compiled and the package was assembled; it does not prove that the GUI launches or that every feature works on a clean Windows 11 machine. Do not treat the candidate artifact as a stable release.
 
-The supported CI build environment currently uses **MSYS2 UCRT64** with CMake and Ninja. This is intentional: the application depends on GTK3 and its native ecosystem, so changing compilers alone does not remove Windows-specific source incompatibilities.
+## Get the build candidate
 
-The canonical build configuration is maintained in [`.github/workflows/windows-build.yml`](./.github/workflows/windows-build.yml). A successful compile was recorded in CI build #37, and build #38 also completed runtime DLL staging and artifact upload. The stricter GTK/GIO/LuaGObject data checks and Rust single-file launcher are now being validated in CI. A successful compile or a generated EXE alone is not a release: clean Windows 11 launch, drawing, PDF, MCP, AI authoring, undo/redo and shutdown tests must pass.
+Open [run #47 artifacts](https://github.com/ad2004teaster/xournalpp-ai/actions/runs/47418729637) and download **XournalAI-Windows-x64-portable-exe-candidate**. The artifact is a ZIP container holding one `XournalAI.exe`; the intended end-user deliverable remains one EXE, not a ZIP installer.
+
+## Project documentation
+
+- [Windows 11 product plan and release acceptance matrix](./docs/WINDOWS_11_PRODUCT_PLAN.md)
+- [Handwriting engine gap analysis](./docs/HANDWRITING_ENGINE_GAP_ANALYSIS.md)
+- [Windows build workflow](./.github/workflows/windows-build.yml)
+- [Imported XournalAI source](./xournal-ai/)
+- [Upstream XournalAI documentation](./xournal-ai/README.md)
+
+## Next validation gates
+
+1. Launch the candidate on a clean Windows 11 x64 machine as a standard user, without MSYS2/GTK installed.
+2. Verify extraction, startup, shutdown and cleanup of the private temporary runtime.
+3. Exercise document open/save/reopen, pen pressure, eraser, undo/redo, PDF import/export and Lua plugins.
+4. Test MCP loopback security, authentication, permission checks, transactions and cancellation.
+5. Restore or replace the Windows terminal functionality and verify speech input independently.
+6. Complete the first-class AI note-generation UI and Arabic/English mixed-direction handwriting tests before claiming feature completeness.
 
 ## Development principles
 
-1. Fix Windows incompatibilities in shared source where practical; do not hide failures by disabling core features.
-2. Keep MCP functionality enabled and validate both HTTP and stdio transports on Windows.
-3. Preserve native, editable Xournal strokes and document data rather than flattening generated notes into screenshots.
-4. Do not publish a release until the application launches and its packaged dependencies have been tested on a clean Windows 11 machine.
-5. Report unfinished features and CI failures honestly.
-
-## Contributing and issue reports
-
-This is an experimental port. Before reporting a build issue, include the failing [GitHub Actions run](../../actions) and the first compiler error (not just the final `ninja: build stopped` line). Contributions that make the Windows build more portable and testable are welcome.
+- Preserve the upstream document model and editable native strokes; never flatten generated notes into screenshots.
+- Fix Windows incompatibilities at their source instead of silently dropping core functionality.
+- Keep the MCP listener local, authenticated and permission-gated.
+- Use documented provider authentication; never scrape browser cookies or imply consumer subscriptions include API access.
+- Publish no stable release until the clean-machine and feature acceptance tests pass.
 
 ## License
 
