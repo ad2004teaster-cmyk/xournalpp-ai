@@ -50,7 +50,7 @@ std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::s
              "and connects whenever xournalai is running.",
              stdioJson.dump(2)},
             {"universal-http", "Any MCP client: JSON, HTTP",
-             "Paste into the client's MCP configuration (Cursor, Gemini CLI, VS Code, …). Works while xournalai "
+             "Paste into the client's MCP configuration (Antigravity CLI, Cursor, VS Code, …). Works while xournalai "
              "is running; the token is in it.",
              httpJson.dump(2)},
             {"url", "URL and header",
