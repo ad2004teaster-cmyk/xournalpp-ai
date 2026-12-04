@@ -91,13 +91,13 @@ jobs:
         working-directory: workspace/xournal-ai
         run: |
           set -euxo pipefail
-          cmake -S . -B build -G Ninja \\
-            -DCMAKE_BUILD_TYPE=Release \\
-            -DCMAKE_INSTALL_PREFIX="$PWD/build/install" \\
-            -DENABLE_MCP=ON \\
-            -DENABLE_AI_TERMINAL=OFF \\
-            -DENABLE_STT=OFF \\
-            -DENABLE_CPPTRACE=OFF \\
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_INSTALL_PREFIX="$PWD/build/install" \
+            -DENABLE_MCP=ON \
+            -DENABLE_AI_TERMINAL=OFF \
+            -DENABLE_STT=OFF \
+            -DENABLE_CPPTRACE=OFF \
             -DENABLE_GTEST=OFF
 
       - name: Build
