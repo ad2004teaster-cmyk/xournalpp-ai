@@ -52,7 +52,7 @@ void relaunch() {
 #if defined(_WIN32)
     // Windows does not expose Util::getExeFile(); obtain the current image path using
     // the wide Win32 API so non-ASCII Windows usernames are preserved.
-    std::vector<wchar_t> module(32768, L'\\0');
+    std::vector<wchar_t> module(32768, L'\0');
     const DWORD length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
     if (length == 0 || length >= module.size()) {
         g_warning("Could not restart xournalai: GetModuleFileNameW failed (%lu)", GetLastError());
