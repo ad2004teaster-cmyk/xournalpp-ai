@@ -18,13 +18,26 @@ jobs:
   import:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out this repository
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Import the pinned upstream source as a real subtree
+      # This repository uses Git's SHA-256 object format. actions/checkout
+      # initializes SHA-1 by default and fails with "mismatched algorithms".
+      # Initialize the matching object format explicitly instead.
+      - name: Fetch target repository using SHA-256 Git
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256 workspace
+          cd workspace
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags origin "${GITHUB_REF_NAME}"
+          git checkout -B "${GITHUB_REF_NAME}" FETCH_HEAD
+
+      - name: Import the pinned upstream source archive
+        shell: bash
+        working-directory: workspace
         env:
           UPSTREAM_COMMIT: afd201eabefbf3bb4039feef3cbace4b09006775
         run: |
@@ -35,26 +48,29 @@ jobs:
             exit 0
           fi
 
-          # Move project-specific planning files out of the upstream source directory.
-          mkdir -p docs
-          git mv xournal-ai/README.md README.XOURNAL-AI-PLAN.md
-          git mv xournal-ai/docs/AI_HANDWRITING_DESIGN.md docs/AI_HANDWRITING_DESIGN.md
-          rmdir xournal-ai/docs
+          mkdir -p /tmp/xournalai-upstream
+          curl --fail --location --retry 3 \
+            "https://codeload.github.com/korobool/xournalai/tar.gz/${UPSTREAM_COMMIT}" \
+            --output /tmp/xournalai-upstream/source.tar.gz
+          tar -xzf /tmp/xournalai-upstream/source.tar.gz \
+            --strip-components=1 -C /tmp/xournalai-upstream
 
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          test -f /tmp/xournalai-upstream/CMakeLists.txt
+          test -f /tmp/xournalai-upstream/README.md
+          test -f /tmp/xournalai-upstream/LICENSE
+          test -f /tmp/xournalai-upstream/AUTHORS
 
-          git remote add upstream https://github.com/korobool/xournalai.git
-          git fetch --no-tags upstream "${UPSTREAM_COMMIT}"
+          mkdir -p xournal-ai
+          cp -a /tmp/xournalai-upstream/. xournal-ai/
 
-          # This copies the complete upstream snapshot into xournal-ai/ and records
-          # a subtree merge, while preserving the upstream LICENSE and AUTHORS files.
-          git subtree add --prefix=xournal-ai upstream "${UPSTREAM_COMMIT}" --squash
-
+          git add xournal-ai
+          git commit -m "Import korobool/xournalai at ${UPSTREAM_COMMIT}"
           git push origin "HEAD:${GITHUB_REF_NAME}"
 
       - name: Verify imported source files
+        working-directory: workspace
         run: |
+          set -euo pipefail
           test -f xournal-ai/CMakeLists.txt
           test -f xournal-ai/LICENSE
           test -f xournal-ai/AUTHORS
