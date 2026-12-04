@@ -29,6 +29,7 @@ def main() -> int:
         output.unlink()
 
     file_count = 0
+    written_names: set[str] = set()
     with zipfile.ZipFile(output, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9) as archive:
         for current, directories, filenames in os.walk(source):
             directories.sort()
@@ -37,8 +38,12 @@ def main() -> int:
             for filename in filenames:
                 path = current_path / filename
                 relative = path.relative_to(source).as_posix()
-                if relative.startswith("/") or ".." in Path(relative).parts:
+                parts = Path(relative).parts
+                if relative.startswith("/") or not parts or ".." in parts or "\\" in relative:
                     raise SystemExit(f"Unsafe runtime path: {relative}")
+                if relative in written_names:
+                    raise SystemExit(f"Duplicate runtime path: {relative}")
+                written_names.add(relative)
                 info = zipfile.ZipInfo(relative, date_time=FIXED_TIME)
                 info.compress_type = zipfile.ZIP_DEFLATED
                 info.external_attr = 0o100644 << 16
@@ -47,7 +52,13 @@ def main() -> int:
                 file_count += 1
 
     with zipfile.ZipFile(output, "r") as archive:
-        names = set(archive.namelist())
+        names_list = archive.namelist()
+        names = set(names_list)
+        if len(names_list) != len(names):
+            raise SystemExit("Portable payload contains duplicate ZIP entries")
+        corrupt = archive.testzip()
+        if corrupt is not None:
+            raise SystemExit(f"Portable payload failed its CRC integrity check: {corrupt}")
         required = {
             "bin/xournalpp.exe",
             "bin/xournalpp-wrapper.exe",
@@ -70,7 +81,7 @@ def main() -> int:
         if not any(name.startswith("lib/girepository-1.0/") and name.endswith(".typelib") for name in names):
             raise SystemExit("Portable payload has no GObject Introspection typelibs")
 
-    print(f"Created {output} ({output.stat().st_size:,} bytes; {file_count:,} files)")
+    print(f"Created and CRC-verified {output} ({output.stat().st_size:,} bytes; {file_count:,} files)")
     return 0
 
 
