@@ -44,7 +44,7 @@ bool browserProcessAlive(int pid, const std::string& expectedExecutable) {
     DWORD exitCode = 0;
     bool alive = GetExitCodeProcess(h, &exitCode) && exitCode == STILL_ACTIVE;
     if (alive) {
-        std::wstring actual(32768, L'\\0');
+        std::wstring actual(32768, L'\0');
         DWORD length = static_cast<DWORD>(actual.size());
         if (!QueryFullProcessImageNameW(h, 0, actual.data(), &length)) {
             alive = false;
@@ -77,7 +77,7 @@ void rememberBrowserProcess(const fs::path& dir, GSubprocess* process, bool remo
     const char* id = process ? g_subprocess_get_identifier(process) : nullptr;
     if (!id || !*id) return;
     std::ofstream pidFile(dir / "xournalai-browser.pid", std::ios::trunc);
-    pidFile << id << "\\n";
+    pidFile << id << "\n";
     pidFile.close();
     const fs::path marker = dir / "xournalai-browser-debug";
     std::error_code ec;
