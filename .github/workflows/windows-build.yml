@@ -135,6 +135,29 @@ jobs:
           test -d xournal-ai/build/install/share/poppler
           test -d xournal-ai/build/install/share/gtksourceview-4
 
+      - name: Set up Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build the self-contained portable EXE
+        shell: pwsh
+        working-directory: workspace
+        run: |
+          $ErrorActionPreference = "Stop"
+          python tools/windows/create-payload.py xournal-ai/build/install launcher/payload.zip
+          cargo build --release --manifest-path launcher/Cargo.toml
+          Copy-Item launcher/target/release/XournalAI.exe XournalAI.exe
+          if (!(Test-Path -Path XournalAI.exe -PathType Leaf)) {
+            throw "Portable XournalAI.exe was not produced"
+          }
+
+      - name: Upload single-file portable EXE candidate
+        uses: actions/upload-artifact@v6
+        with:
+          name: XournalAI-Windows-x64-portable-exe-candidate
+          path: workspace/XournalAI.exe
+          if-no-files-found: error
+          compression-level: 0
+
       - name: Upload Windows build validation artifact
         uses: actions/upload-artifact@v6
         with:
