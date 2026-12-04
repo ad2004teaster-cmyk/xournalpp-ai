@@ -197,12 +197,16 @@ jobs:
           # --version exercises self-extraction, runtime setup, DLL loading and
           # the application's local-option path without opening the main GUI.
           $env:XOURNALAI_PORTABLE_NO_DIALOG = "1"
-          & $exe --version
-          $exitCode = $LASTEXITCODE
-          if ($exitCode -ne 0) {
+          # A Windows GUI-subsystem executable has no console handle. Calling it
+          # with PowerShell's '&' does not reliably populate LASTEXITCODE and can
+          # leave it null even when the process ran. Start-Process gives us the
+          # actual process exit code after the GUI process has terminated.
+          $process = Start-Process -FilePath $exe -ArgumentList @("--version") -Wait -PassThru
+          $exitCode = $process.ExitCode
+          if ($null -eq $exitCode -or $exitCode -ne 0) {
             throw "Portable startup smoke test failed with exit code $exitCode"
           }
-          Write-Host "Portable x64 GUI executable passed --version startup smoke test."
+          Write-Host "Portable x64 GUI executable passed --version startup smoke test (exit code 0)."
       - name: Upload single-file portable EXE candidate
         uses: actions/upload-artifact@v6
         with:
