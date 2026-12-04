@@ -26,6 +26,7 @@ The application source lives in [`xournal-ai/`](./xournal-ai/). Read its [upstre
 | Windows x64 compilation | Successful in CI build #38; runtime staging is being strengthened |
 | GTK3 / MSYS2 UCRT64 toolchain | Configured; full dependency collection and data-file checks are under validation |
 | MCP HTTP server and stdio bridge | Windows compatibility changes compile; end-to-end transport tests remain outstanding |
+| AI provider/account integration | MCP supports external compatible agents; built-in ChatGPT/Claude/Gemini account sign-in is not implemented |
 | Speech-to-text (STT) | Enabled in the CI configuration; runtime still needs Windows testing |
 | Built-in AI terminal | Disabled in the current Windows build configuration because the upstream VTE terminal dependency is not supported by this Windows setup |
 | Portable single-file EXE | Rust self-extracting launcher and embedded-payload build added; clean-machine launch test still required |
