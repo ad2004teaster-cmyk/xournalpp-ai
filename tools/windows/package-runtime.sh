@@ -21,11 +21,14 @@ done
 
 # Runtime-loaded helpers and modules are not necessarily visible in an executable's
 # import table, so stage them explicitly and scan their DLL imports as well.
-for helper in gspawn-win64-helper.exe gspawn-win64-helper-console.exe gdbus.exe; do
+for helper in gspawn-win64-helper.exe gspawn-win64-helper-console.exe gdbus.exe gdk-pixbuf-query-loaders.exe; do
   source="$ucrt_prefix/bin/$helper"
   if [[ -f "$source" ]]; then
     cp -f "$source" "$bin/$helper"
     queue+=("$bin/$helper")
+  else
+    echo "Required UCRT64 helper is missing: $source" >&2
+    exit 1
   fi
 done
 
@@ -80,6 +83,15 @@ for file in \
     mkdir -p "$prefix/$(dirname "$file")"
     cp -f "$ucrt_prefix/$file" "$prefix/$file"
   fi
+done
+
+# LuaGObject's native extension and GI loader must also have their PE imports
+# collected; otherwise they can fail only when a Lua plugin is first activated.
+for runtime_dll in \
+  "$prefix/lib/lua/5.5/LuaGObject/lua_gobject_core.dll" \
+  "$prefix/bin/libgirepository-2.0-0.dll"; do
+  [[ -s "$runtime_dll" ]] || { echo "Required runtime DLL missing: $runtime_dll" >&2; exit 1; }
+  queue+=("$runtime_dll")
 done
 
 # Walk the complete PE dependency graph. ldd resolves against this pinned UCRT64
