@@ -40,6 +40,7 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
+            make
             mingw-w64-ucrt-x86_64-toolchain
             mingw-w64-ucrt-x86_64-cmake
             mingw-w64-ucrt-x86_64-ninja
@@ -57,6 +58,16 @@ jobs:
             mingw-w64-ucrt-x86_64-libsoup3
             mingw-w64-ucrt-x86_64-gobject-introspection-runtime
             mingw-w64-ucrt-x86_64-lua-luarocks
+
+      - name: Verify Lua build toolchain
+        shell: msys2 {0}
+        run: |
+          set -euxo pipefail
+          command -v make
+          make --version
+          command -v luarocks
+          lua -v
+          gcc --version
 
       - name: Install LuaGObject runtime used by bundled Lua plugins
         shell: msys2 {0}
@@ -80,13 +91,13 @@ jobs:
         working-directory: workspace/xournal-ai
         run: |
           set -euxo pipefail
-          cmake -S . -B build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$PWD/build/install" \
-            -DENABLE_MCP=ON \
-            -DENABLE_AI_TERMINAL=OFF \
-            -DENABLE_STT=OFF \
-            -DENABLE_CPPTRACE=OFF \
+          cmake -S . -B build -G Ninja \\
+            -DCMAKE_BUILD_TYPE=Release \\
+            -DCMAKE_INSTALL_PREFIX="$PWD/build/install" \\
+            -DENABLE_MCP=ON \\
+            -DENABLE_AI_TERMINAL=OFF \\
+            -DENABLE_STT=OFF \\
+            -DENABLE_CPPTRACE=OFF \\
             -DENABLE_GTEST=OFF
 
       - name: Build
