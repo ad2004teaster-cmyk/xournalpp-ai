@@ -403,13 +403,21 @@ void registerInteractTools(McpServer& server) {
         std::string wantedFile;
         if (accept) {
             const fs::path path = fs::absolute(pathFromUtf8(args.str("path")));
+            // GTK's file chooser API always expects UTF-8, while fs::path::c_str() is wchar_t*
+            // on Windows. Keep the conversion explicit for every path passed across this boundary.
+            const std::string pathUtf8 = toUtf8(path);
             if (gtk_file_chooser_get_action(fc) == GTK_FILE_CHOOSER_ACTION_SAVE) {
-                gtk_file_chooser_set_current_folder(fc, path.parent_path().c_str());
-                gtk_file_chooser_set_current_name(fc, path.filename().c_str());
-            } else if (!gtk_file_chooser_set_filename(fc, path.c_str())) {
-                throw ToolError("The dialog did not accept " + toUtf8(path));
+                const std::string parentUtf8 = toUtf8(path.parent_path());
+                const std::string filenameUtf8 = toUtf8(path.filename());
+                if (!gtk_file_chooser_set_current_folder(fc, parentUtf8.c_str())) {
+                    throw ToolError("The dialog could not navigate to " + parentUtf8);
+                }
+                gtk_file_chooser_set_current_name(fc, filenameUtf8.c_str());
+                wantedFile = pathUtf8;
+            } else if (!gtk_file_chooser_set_filename(fc, pathUtf8.c_str())) {
+                throw ToolError("The dialog did not accept " + pathUtf8);
             } else {
-                wantedFile = path.string();
+                wantedFile = pathUtf8;
             }
         }
         auto press = [ctrl, dlg, accept, respond](bool) {
