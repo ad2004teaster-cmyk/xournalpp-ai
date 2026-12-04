@@ -7,7 +7,7 @@ use std::{
     io::{self, Cursor},
     process::ExitCode,
     path::{Path, PathBuf},
-    process::{Command, ExitStatus},
+    process::{Command, ExitStatus, Stdio},
     time::{SystemTime, UNIX_EPOCH},
 };
 use zip::ZipArchive;
@@ -179,6 +179,9 @@ fn run_application(root: &Path, args: Vec<OsString>) -> io::Result<ExitStatus> {
     command
         .args(args)
         .current_dir(root)
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit())
         .creation_flags(CREATE_NO_WINDOW);
     command.status()
 }
