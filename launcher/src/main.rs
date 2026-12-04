@@ -187,7 +187,7 @@ fn main() -> ExitCode {
         Ok(path) => path,
         Err(e) => {
             show_error(&format!("Could not prepare the private runtime folder:\n{e}"));
-            return;
+            return ExitCode::FAILURE;
         }
     };
 
