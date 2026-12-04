@@ -82,6 +82,25 @@ A release candidate is not complete until these are checked on a clean Windows 1
 - Single-file package launches on a clean machine, extracts only to its private temp area, runs without installed MSYS2/GTK, and does not leave application files behind after normal exit.
 - Repeated startup/shutdown, interrupted extraction, corrupt embedded payload, low disk space and concurrent instances.
 
-## Current status
+## Current status (updated 2026-12-05)
 
-The upstream source has been imported and studied. Windows CI is being brought up in stages. The first CI failures so far occurred before CMake configuration: initially due to the missing `make` executable needed by LuaRocks. The workflow is being corrected to install the actual build tools and GObject introspection development files. No Windows build, feature-parity claim or final EXE is being declared until the relevant tests pass.
+### Verified in CI build #47
+
+- GitHub Actions run [#47](https://github.com/ad2004teaster/xournalpp-ai/actions/runs/47418729637), commit `7817b7f`, completed successfully.
+- Windows x64 C++ compilation and installation passed.
+- Runtime staging passed the recursive PE import audit and checks for GTK/GIO modules, GdkPixbuf loaders, GI typelibs, LuaGObject and required data directories.
+- The Rust self-extracting launcher compiled in release mode.
+- A single-file `XournalAI.exe` candidate was uploaded (about 99.7 MB).
+- The payload builder now performs ZIP path/duplicate checks and a full CRC integrity test before the payload is embedded.
+
+### Not yet verified
+
+- Launching the candidate on a clean Windows 11 machine without MSYS2/GTK.
+- Correct GUI initialization, repeated launch/exit, and temporary-directory cleanup.
+- Actual pen/stylus input, pressure, eraser, touch/zoom, clipboard and undo/redo on Windows.
+- Opening, saving and reopening Xournal++ documents and PDFs.
+- Lua plugin discovery/execution, speech recording/transcription and MCP HTTP/stdio behavior on Windows.
+- VTE replacement / embedded agent terminal functionality.
+- Integrated AI note-generation UI and Arabic contextual handwriting.
+
+The successful CI run is a build-and-package milestone, not a release acceptance pass. The next work is clean-machine runtime validation, followed by the functional matrix above. Do not publish a stable release or claim feature parity until those tests pass.
