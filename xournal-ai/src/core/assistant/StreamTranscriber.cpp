@@ -5,7 +5,6 @@
 // own: at the end its input is closed, and if it doesn't exit it is ended with what it started.
 
 #include <algorithm>  // for clamp
-#include <csignal>    // for SIGKILL, SIGTERM
 #include <deque>    // for deque
 #include <map>      // for map
 #include <memory>   // for shared_ptr
@@ -41,7 +40,7 @@ public:
             if (in) {
                 g_output_stream_close(in, nullptr, nullptr);
             }
-            signalRecognizer(proc, SIGTERM);
+            signalRecognizer(proc, RecognizerSignal::terminate);
         }
         dropProcess();
     }
@@ -162,7 +161,7 @@ private:
                                     std::to_string(self->settings.readyTimeoutS) + " s" +
                                     (self->lastStderr.empty() ? std::string() : " (" + self->lastStderr + ")");
             self->failQueued(why);
-            signalRecognizer(self->proc, SIGKILL);  // (its exit fails nothing more: nothing was sent)
+            signalRecognizer(self->proc, RecognizerSignal::force);  // (its exit fails nothing more: nothing was sent)
         }
         return G_SOURCE_REMOVE;
     }
@@ -180,12 +179,12 @@ private:
             auto* self = static_cast<StreamTranscriber*>(d);
             self->endTimer = 0;
             signalRecognizer(self->proc, self->endSignal);
-            if (self->endSignal == SIGTERM) {
-                self->endSignal = SIGKILL;
+            if (self->endSignal == RecognizerSignal::terminate) {
+                self->endSignal = RecognizerSignal::force;
                 self->endTimer = g_timeout_add_seconds(5, +[](gpointer d) -> gboolean {
                     auto* self = static_cast<StreamTranscriber*>(d);
                     self->endTimer = 0;
-                    signalRecognizer(self->proc, SIGKILL);
+                    signalRecognizer(self->proc, RecognizerSignal::force);
                     return G_SOURCE_REMOVE;
                 }, self);
             }
@@ -361,7 +360,7 @@ private:
                         if (self->proc && !self->closed) {
                             self->restarting = true;
                             self->ready = false;
-                            signalRecognizer(self->proc, SIGKILL);
+                            signalRecognizer(self->proc, RecognizerSignal::force);
                         }
                         self->fail(t->id, "no answer in " + std::to_string(self->settings.timeoutS) + " s");
                         return G_SOURCE_REMOVE;
@@ -464,7 +463,7 @@ private:
     bool restarting = false;  ///< ended after a timeout: a fresh one takes the rest
     bool inlineAudio = false;
     size_t maxInFlight = 1;
-    int endSignal = SIGTERM;
+    RecognizerSignal endSignal = RecognizerSignal::terminate;
     guint readyTimer = 0;
     guint endTimer = 0;
     std::deque<TranscriberPiece> queue;     ///< not sent yet
