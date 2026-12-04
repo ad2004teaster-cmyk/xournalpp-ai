@@ -408,6 +408,20 @@ void ResearchBrowser::launch(std::function<void(const std::string&)> ready) {
 }
 
 int ResearchBrowser::profilePid(bool* withPort) const {
+#ifdef G_OS_WIN32
+    // Windows has no /proc. The app records the browser PID next to its own profile,
+    // then verifies both that it is alive and that it is the configured browser image.
+    std::ifstream pidFile(settings.profileDir / "xournalai-browser.pid");
+    int pid = 0;
+    pidFile >> pid;
+    if (!pidFile || !browserProcessAlive(pid, settings.chrome)) {
+        return 0;
+    }
+    if (withPort) {
+        *withPort = fs::exists(settings.profileDir / "xournalai-browser-debug");
+    }
+    return pid;
+#else
     // Chrome holds its profile folder with a link "SingletonLock" → "<host>-<pid>"
     std::error_code ec;
     const std::string target = fs::read_symlink(settings.profileDir / "SingletonLock", ec).string();
@@ -416,7 +430,7 @@ int ResearchBrowser::profilePid(bool* withPort) const {
         return 0;
     }
     const int pid = std::atoi(target.c_str() + dash + 1);
-    if (pid <= 0 || kill(pid, 0) != 0) {
+    if (pid <= 0 || !browserProcessAlive(pid, settings.chrome)) {
         return 0;
     }
     // (verified: that process is a Chrome of this very profile folder)
@@ -424,7 +438,7 @@ int ResearchBrowser::profilePid(bool* withPort) const {
     std::ostringstream all;
     all << in.rdbuf();
     std::string cmd = all.str();
-    std::replace(cmd.begin(), cmd.end(), '\0', ' ');
+    std::replace(cmd.begin(), cmd.end(), '\\0', ' ');
     if (cmd.find("--user-data-dir=" + settings.profileDir.string()) == std::string::npos) {
         return 0;
     }
@@ -432,6 +446,7 @@ int ResearchBrowser::profilePid(bool* withPort) const {
         *withPort = cmd.find("--remote-debugging-port") != std::string::npos;
     }
     return pid;
+#endif
 }
 
 void ResearchBrowser::waitForExit(int tries, std::function<void(bool exited)> done) {
