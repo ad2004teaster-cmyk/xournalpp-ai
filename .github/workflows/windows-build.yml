@@ -56,7 +56,7 @@ jobs:
             mingw-w64-ucrt-x86_64-qpdf
             mingw-w64-ucrt-x86_64-zstd
             mingw-w64-ucrt-x86_64-libsoup3
-            mingw-w64-ucrt-x86_64-gobject-introspection-runtime
+            mingw-w64-ucrt-x86_64-gobject-introspection
             mingw-w64-ucrt-x86_64-lua-luarocks
 
       - name: Verify Lua build toolchain
@@ -85,6 +85,7 @@ jobs:
           pkg-config --modversion poppler-glib
           pkg-config --modversion libsoup-3.0
           pkg-config --modversion gtksourceview-4
+          pkg-config --modversion gobject-introspection-1.0
 
       - name: Configure XournalAI for Windows
         shell: msys2 {0}
