@@ -104,3 +104,17 @@ A release candidate is not complete until these are checked on a clean Windows 1
 - Integrated AI note-generation UI and Arabic contextual handwriting.
 
 The successful CI run is a build-and-package milestone, not a release acceptance pass. The next work is clean-machine runtime validation, followed by the functional matrix above. Do not publish a stable release or claim feature parity until those tests pass.
+
+
+## AI provider connection without API keys (2026-12-05)
+
+- The MCP server remains local and token-protected; provider credentials are never imported into xournalai.
+- The AI toolbar has a **Connect AI** entry that opens the existing MCP client setup dialog. The unavailable VTE
+  Terminal button is hidden in builds where `ENABLE_AI_TERMINAL` is disabled.
+- Client snippets include OpenAI Codex CLI (ChatGPT account), Google Antigravity CLI (personal Google account),
+  and Claude Code CLI (Claude account). Each official CLI owns its own OAuth flow and credential storage.
+- Google individual/free Gemini CLI access ended on 2026-06-18; the supported consumer CLI is Antigravity CLI.
+- No automated scraping of ChatGPT/Gemini/Claude web pages, cookies, or session tokens is implemented.
+- Windows build validation is still required for the new toolbar and provider snippets before calling this feature
+  complete. The Connect dialog configures MCP client access; it does not itself authenticate the provider or bundle
+  third-party CLIs.
