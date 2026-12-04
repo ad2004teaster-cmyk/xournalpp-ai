@@ -65,9 +65,10 @@ GSubprocess* spawnRecognizer(const std::string& command, GSubprocessFlags flags,
 #ifdef G_OS_WIN32
     // Windows has no POSIX login shell or setsid(). Use the user's command processor;
     // process-tree termination is handled with a Windows Job Object below.
-    const char* comspec = g_getenv("COMSPEC");
-    const char* shell = comspec && *comspec ? comspec : "cmd.exe";
-    GSubprocess* p = g_subprocess_launcher_spawn(launcher, error, shell, "/D", "/S", "/C", command.c_str(), nullptr);
+    // PowerShell is present on supported Windows 10/11 systems and supports the
+    // literal single-quoted argument escaping used by FileTranscriber.
+    GSubprocess* p = g_subprocess_launcher_spawn(launcher, error, "powershell.exe", "-NoLogo", "-NoProfile",
+                                                 "-NonInteractive", "-Command", command.c_str(), nullptr);
 #else
     const char* s = g_getenv("SHELL");
     const std::string sh = s && *s ? s : "/bin/bash";
