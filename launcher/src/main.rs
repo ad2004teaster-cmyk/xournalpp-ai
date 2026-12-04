@@ -117,6 +117,7 @@ fn configure_runtime(root: &Path) -> Result<(), String> {
         .args(&loaders)
         .current_dir(root)
         .env("PATH", prepend_path(env::var_os("PATH"), &bin))
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .map_err(|e| format!("Could not prepare the image codec cache: {e}"))?;
 
