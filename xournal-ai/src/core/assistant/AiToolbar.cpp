@@ -148,9 +148,28 @@ AiToolbar::AiToolbar(GtkWidget* mainBox, int position, ActionHandler h): handler
     gtk_tool_button_set_label(GTK_TOOL_BUTTON(pause), "Pause");
     actionItem(pause, "win.mcp-paused", "media-playback-pause-symbolic", "Stop the AI at once (Ctrl+Alt+Esc)",
                "aiPause");
+#ifdef ENABLE_AI_TERMINAL
     GtkToolItem* term = gtk_tool_button_new(nullptr, "Terminal");
     actionItem(term, "win.ai-terminal", "utilities-terminal-symbolic", "Show or hide the AI terminal (Ctrl+`)",
                "aiTerminal");
+#endif
+
+    // The Windows build intentionally has no VTE terminal. Keep the provider entry point visible instead of
+    // leaving a disabled Terminal button in the toolbar.
+    GtkToolItem* connect = gtk_tool_button_new(
+            gtk_image_new_from_icon_name("network-server-symbolic", GTK_ICON_SIZE_SMALL_TOOLBAR), "Connect AI");
+    gtk_tool_item_set_is_important(connect, TRUE);
+    gtk_tool_item_set_tooltip_text(connect,
+                                   "Connect ChatGPT Codex, Google Antigravity, or Claude Code using your own account");
+    gtk_buildable_set_name(GTK_BUILDABLE(connect), "aiConnectProvider");
+    g_signal_connect(connect, "clicked", G_CALLBACK(+[](GtkToolButton*, gpointer d) {
+                         auto* self = static_cast<AiToolbar*>(d);
+                         if (self->connectOpener) {
+                             self->connectOpener();
+                         }
+                     }),
+                     this);
+    gtk_toolbar_insert(GTK_TOOLBAR(toolbar), connect, -1);
 
     gtk_box_pack_start(GTK_BOX(mainBox), toolbar, FALSE, FALSE, 0);
     gtk_box_reorder_child(GTK_BOX(mainBox), toolbar, position);
