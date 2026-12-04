@@ -17,35 +17,66 @@ block (stdio) works with any MCP client.
 Replace `<token>` below with the value from `mcp.json`. Client configuration formats change from time to time, so if a
 snippet is rejected, check that client's MCP documentation. The endpoint, header and stdio command stay the same.
 
-## Claude Code
-Recommended: the stdio bridge, once, for all projects. It reads the token itself, answers for the app while it isn't
-running (no tools; nothing is launched) and announces the tools as soon as you start xournalai:
+## Free-account sign-in (no provider API keys)
+
+xournalai does not sign in to consumer accounts, collect OAuth tokens, or automate provider web pages. Use each provider's
+**unmodified first-party CLI**: it owns its browser sign-in and local credentials, while xournalai exposes its tools over
+MCP. If Firefox is your Windows default browser, the CLI's official OAuth flow normally opens it.
+
+| Provider | Supported first-party client for personal/free accounts | Sign-in |
+|---|---|---|
+| OpenAI / ChatGPT | Codex CLI | Sign in with your ChatGPT account. Codex is included on Free; usage limits vary by plan. |
+| Google / Gemini | Antigravity CLI (`agy`) | Sign in with your personal Google account in the browser. |
+| Anthropic / Claude | Claude Code CLI | Sign in with your own Claude account in the official CLI. |
+
+**Important Google change:** Gemini CLI stopped serving individual/free accounts on 18 June 2026. Google moved those
+users to Antigravity CLI. Gemini CLI remains for supported enterprise Code Assist and legacy API-key workflows.
+Do not use third-party tools to reuse or harvest Gemini CLI OAuth credentials.
+
+### OpenAI Codex CLI — ChatGPT account
+
+Codex is available across ChatGPT plans, including Free (usage limits vary). Install and start the official Codex CLI,
+then choose its ChatGPT sign-in flow. Add xournalai once:
+
 ```sh
-claude mcp add -s user xournalai -- /path/to/build/install/bin/xournalpp --mcp-stdio
-```
-HTTP instead (the agent stays connected across app restarts; if the app isn't running when the agent starts,
-reconnect with `/mcp`):
-```sh
-claude mcp add -s user --transport http xournalai http://127.0.0.1:7474/mcp --header "Authorization: Bearer <token>"
+codex mcp add xournalai -- /path/to/xournalpp --mcp-stdio
 ```
 
-## Gemini CLI — `~/.gemini/settings.json`
-Once, from a terminal (stdio; note: no `--` before the command):
-```sh
-gemini mcp add -s user xournalai /path/to/build/install/bin/xournalpp --mcp-stdio
-```
-Or by hand:
+The CLI writes its own MCP configuration under `~/.codex/config.toml`. The credentials remain managed by Codex.
+
+### Google Antigravity CLI — personal Google account
+
+Install the official Antigravity CLI, run `agy`, and complete its Google sign-in flow in the browser. The CLI supports
+MCP over Streamable HTTP. Merge this entry into `mcpServers` in
+`~/.gemini/config/mcp_config.json` (keep any other servers already in that file):
+
 ```json
 {
   "mcpServers": {
     "xournalai": {
-      "httpUrl": "http://127.0.0.1:7474/mcp",
-      "headers": { "Authorization": "Bearer <token>" }
+      "serverUrl": "http://127.0.0.1:7474/mcp",
+      "headers": {
+        "Authorization": "Bearer <token>"
+      }
     }
   }
 }
 ```
-stdio variant: `"xournalai": { "command": "xournalpp", "args": ["--mcp-stdio"] }`
+
+Replace `<token>` with the token from xournalai's `mcp.json`. The app's **AI Agent → Connect an Agent…** dialog
+shows the exact URL and token for the current session.
+
+### Claude Code CLI — Claude account
+
+Install the official Claude Code CLI and sign in with your own Claude account using its built-in login flow. Add
+xournalai once:
+
+```sh
+claude mcp add -s user xournalai -- /path/to/xournalpp --mcp-stdio
+```
+
+This uses the unmodified Claude Code CLI and its own account authentication. xournalai does not receive or store
+Claude credentials or session tokens.
 
 ## OpenCode — `opencode.json`
 ```json
@@ -114,13 +145,13 @@ bearer_token_env_var = "XOURNALAI_TOKEN"
 The **AI Agent → AI Agent Settings…** dialog edits the same file and applies the changes immediately. It is for the
 user only: agents cannot open or operate it. After editing `mcp.json` by hand, restart xournalai.
 
-## Client matrix (xournalai 1.0.0, 2026-09-29)
-Produced by `python3 tools/mcpdoc/client_matrix.py`. The script starts a headless xournalai and asks each installed
-client for its MCP server status, using a temporary config and never the user's own. No model calls are made.
+## Historical client matrix (xournalai 1.0.0, 2026-09-29)
+Historical result produced by `python3 tools/mcpdoc/client_matrix.py` on 2026-09-29. The script starts a headless xournalai and asks each installed
+client for its MCP server status, using a temporary config and never the user's own. No model calls are made. It is not a current compatibility guarantee.
 
 | Client | Version | HTTP | Details |
 |---|---|---|---|
-| Gemini CLI | 0.52.0 | ✅ | `gemini mcp list`: xournalai (http) - Connected |
+| Gemini CLI | 0.52.0 | ✅ | Historical result only; individual/free accounts moved to Antigravity CLI on 2026-06-18 |
 | OpenCode | 1.17.8 | ✅ | `opencode mcp list`: xournalai connected |
 | Claude Code | 2.1.284 (Claude Code) | ⚠️ | config accepted; project servers need a one-time approval in `claude` (not given by this check) |
 | OpenAI Codex CLI | codex-cli 0.116.0 | ⚠️ | config accepted (Codex connects when a session starts; `codex mcp get` shows it as enabled) |
