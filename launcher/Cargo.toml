@@ -1,0 +1,12 @@
+[package]
+name = "xournalai-portable"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "XournalAI"
+path = "src/main.rs"
+
+[dependencies]
+zip = { version = "2.2", default-features = false, features = ["deflate"] }
