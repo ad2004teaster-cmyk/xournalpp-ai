@@ -2,7 +2,6 @@
 // is the text. Each run is a process group of its own: a run that takes too long is ended with what it started
 // (ssh, scp), and the next piece goes on.
 
-#include <csignal>  // for SIGKILL, SIGTERM
 #include <deque>    // for deque
 #include <memory>   // for shared_ptr
 #include <set>      // for set
@@ -45,7 +44,7 @@ public:
             g_source_remove(timer);
         }
         if (running) {
-            signalRecognizer(running, SIGTERM);
+            signalRecognizer(running, RecognizerSignal::terminate);
             g_object_unref(running);
         }
     }
@@ -154,7 +153,7 @@ private:
         auto* self = static_cast<FileTranscriber*>(d);
         self->timer = 0;
         // Ended with what it started; its answer is this error (whatever the run says later is ignored)
-        signalRecognizer(self->running, SIGKILL);
+        signalRecognizer(self->running, RecognizerSignal::force);
         g_object_unref(self->running);
         self->running = nullptr;
         TranscriberResult r;
