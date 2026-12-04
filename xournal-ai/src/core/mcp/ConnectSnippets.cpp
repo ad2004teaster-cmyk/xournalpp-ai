@@ -6,6 +6,12 @@
 
 #include "Json.h"  // for json
 
+#if defined(_WIN32)
+#include <windows.h>
+#include <stdexcept>
+#include <vector>
+#endif
+
 namespace xoj::mcp {
 
 namespace {
@@ -23,7 +29,32 @@ std::string shellArg(const std::string& s) {
 }
 }  // namespace
 
-std::string runningExecutable() { return Util::getExeFile().string(); }
+std::string runningExecutable() {
+#if defined(_WIN32)
+    // PathUtil::getExeFile() intentionally is not available on Windows.
+    // GetModuleFileNameW preserves Unicode paths and returns this process' actual executable.
+    std::vector<wchar_t> path(32768);
+    const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+    if (length == 0 || length >= path.size()) {
+        throw std::runtime_error("Unable to determine the running executable path");
+    }
+
+    const int utf8Length = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(),
+                                                static_cast<int>(length), nullptr, 0, nullptr, nullptr);
+    if (utf8Length <= 0) {
+        throw std::runtime_error("Unable to convert the executable path to UTF-8");
+    }
+
+    std::string utf8(static_cast<size_t>(utf8Length), '\\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, path.data(), static_cast<int>(length),
+                            utf8.data(), utf8Length, nullptr, nullptr) != utf8Length) {
+        throw std::runtime_error("Unable to convert the executable path to UTF-8");
+    }
+    return utf8;
+#else
+    return Util::getExeFile().string();
+#endif
+}
 
 std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::string& token, const std::string& exe) {
     const std::string bearer = "Bearer " + token;
@@ -47,12 +78,12 @@ std::vector<ConnectSnippet> connectSnippets(const std::string& url, const std::s
              httpJson.dump(2)},
             {"url", "URL and header",
              "For anything else: MCP Streamable HTTP at this URL, with this header on every request.",
-             "URL:    " + url + "\nHeader: " + header},
+             "URL:    " + url + "\\nHeader: " + header},
             {"claude-stdio", "Claude Code (stdio, recommended)",
              "Run once in a terminal; xournalai is then available in all your Claude Code projects.",
              "claude mcp add -s user xournalai -- " + e + " --mcp-stdio"},
             {"claude-http", "Claude Code (HTTP)", "Run once in a terminal.",
-             "claude mcp add -s user --transport http xournalai " + url + " --header \"" + header + "\""},
+             "claude mcp add -s user --transport http xournalai " + url + " --header \\"" + header + "\\""},
             {"codex", "Codex", "Run once in a terminal; it goes to ~/.codex/config.toml.",
              "codex mcp add xournalai -- " + e + " --mcp-stdio"},
             {"gemini", "Gemini CLI", "Run once in a terminal; it goes to ~/.gemini/settings.json.",
