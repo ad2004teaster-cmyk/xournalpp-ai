@@ -3621,7 +3621,7 @@ void McpUi::showSettings() {
 
     heading("Server");
     check("mcpEnabled", "_Let AI agents connect (MCP server on 127.0.0.1)", cfg.enabled,
-          "Any MCP client (Claude Code, Gemini CLI, Codex, OpenCode, ...) can use xournalai as a tool");
+          "Any MCP client (Claude Code, Codex, Antigravity CLI, OpenCode, ...) can use xournalai as a tool");
     GtkWidget* port = named(gtk_spin_button_new_with_range(1024, 65535, 1), "mcpPort");
     gtk_spin_button_set_value(GTK_SPIN_BUTTON(port), cfg.port);
     labelled("_Port", port);
