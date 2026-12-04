@@ -1,0 +1,42 @@
+/*
+ * Xournal++
+ *
+ * Additional features of Xournal++
+ *
+ * @author Xournal++ Team
+ * https://github.com/xournalpp/xournalpp
+ *
+ * @license GNU GPLv2 or later
+ */
+
+#pragma once
+
+/* --- Stable features --- */
+
+#cmakedefine ENABLE_X11
+
+#cmakedefine ENABLE_PLUGINS
+
+#cmakedefine ENABLE_GTK_SOURCEVIEW
+
+#cmakedefine ENABLE_AUDIO
+
+#cmakedefine ENABLE_MCP
+
+// xournalai assistant terminal dock (vte)
+#cmakedefine ENABLE_AI_TERMINAL
+
+// Local speech-to-text helper (xournalai-stt) for the assistant's Ask
+#cmakedefine ENABLE_STT
+
+#cmakedefine01 ENABLE_FLOAT_FROM_CHARS
+
+/* --- Testing features --- */
+
+#cmakedefine ENABLE_QPDF
+
+#cmakedefine ENABLE_CPPTRACE
+
+// Example: #cmakedefine NAME_FROM_Cmake_list
+// in CMakeFile.txt:
+// option (NAME_FROM_Cmake_list "Description" OFF)

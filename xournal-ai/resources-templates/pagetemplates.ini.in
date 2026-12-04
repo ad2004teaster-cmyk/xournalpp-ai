@@ -1,0 +1,59 @@
+## Page Background Config
+
+[predefinedPlain]
+name=Plain
+format=plain
+
+[predefinedRuled]
+name=Ruled
+format=ruled
+
+[predefinedLined]
+name=Ruled with vertical line
+format=lined
+
+[predefinedRightLined]
+name=Ruled with vertical line on the right
+format=lined
+config=m1=-72
+
+[predefinedStaves]
+name=Staves
+format=staves
+
+[predefinedGraph]
+name=Graph
+format=graph
+
+[fineGraph]
+name=Fine graph (2.5 mm, light)
+format=graph
+config=r1=7.087,lw=0.35,f1=0xe0e0e0,af1=0x383838
+
+[paleGraph]
+name=Pale graph (2 mm)
+format=graph
+config=r1=5.669,lw=0.2,f1=0xf3f3f3,af1=0x383838
+
+[predefinedDotted]
+name=Dotted
+format=dotted
+
+[predefinedIsoDotted]
+name=Isometric Dotted
+format=isodotted
+
+[predefinedIsoGraph]
+name=Isometric Graph
+format=isograph
+
+[graphWithBorder]
+name=Graph with border
+format=graph
+config=m1=40,rm=1
+
+[graphWithBorderBold5]
+name=Graph with border (bold every 5th)
+format=graph
+config=m1=20,rm=1,bli=5,blw=1
+
