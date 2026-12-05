@@ -72,6 +72,7 @@
 #include "util/PathUtil.h"                       // for getConfigFile, getCacheSubfolder
 
 #include <cstring>  // for strcmp
+#include <libsoup/soup.h>  // for Gemini API requests
 #include <fstream>  // for ofstream
 
 #include "ConnectSnippets.h"
@@ -340,7 +341,7 @@ McpUi::~McpUi() {
     if (window) {
         for (const char* name:
              {"mcp-paused",       "mcp-ai-accept",   "mcp-ai-clear",     "mcp-ai-toggle",    "mcp-copy-command",
-              "mcp-connect",      "mcp-settings",    "ai-terminal",      "ai-terminal-open", "ai-terminal-custom",
+              "mcp-connect",      "mcp-settings",    "gemini-write", "ai-terminal",      "ai-terminal-open", "ai-terminal-custom",
               "ai-quick-tools",   "ai-tools-button", "ai-record-button", "ai-fullscreen-button", "ai-focus", "ai-highlighter", "ai-focus-button", "ai-act",           "ai-toolbar",
               "ai-stop",          "ai-auto-improve", "ai-ask",           "ai-rule-formulas", "ai-rule-text",
               "ai-screen-keyboard-manual", "ai-live-notes",
@@ -399,6 +400,7 @@ void McpUi::installActions() {
                                    c->getLayerController()->setLayerVisible(layer, !page->isLayerVisible(layer));
                                }
                            }},
+                    Simple{"gemini-write", [](McpUi* ui) { ui->showGeminiWriter(); }},
                     Simple{"mcp-settings", [](McpUi* ui) { ui->showSettings(); }},
                     Simple{"mcp-connect", [](McpUi* ui) { ui->showConnect(); }},
                     Simple{"mcp-copy-command", [](McpUi* ui) {
@@ -641,6 +643,173 @@ void McpUi::installActions() {
 #endif
 }
 
+
+namespace {
+struct GeminiCall {
+    McpServer* server;
+    std::shared_ptr<bool> alive;
+    SoupSession* session;
+    SoupMessage* message;
+};
+
+void geminiMessage(McpServer* server, const std::shared_ptr<bool>& alive, GtkMessageType type,
+                   const std::string& message) {
+    if (!alive || !*alive) return;
+    GtkWidget* parent = server->getControl()->getWindow()->getWindow();
+    GtkWidget* dialog = gtk_message_dialog_new(GTK_WINDOW(parent), GTK_DIALOG_DESTROY_WITH_PARENT, type,
+                                                GTK_BUTTONS_OK, "%s", message.c_str());
+    g_signal_connect(dialog, "response", G_CALLBACK(+[](GtkDialog* d, gint, gpointer) {
+        gtk_widget_destroy(GTK_WIDGET(d));
+    }), nullptr);
+    gtk_widget_show(dialog);
+}
+
+void geminiFinished(GObject*, GAsyncResult* result, gpointer userData) {
+    std::unique_ptr<GeminiCall> call(static_cast<GeminiCall*>(userData));
+    GError* error = nullptr;
+    GBytes* bytes = soup_session_send_and_read_finish(call->session, result, &error);
+    if (!call->alive || !*call->alive) {
+        if (bytes) g_bytes_unref(bytes);
+        if (error) g_error_free(error);
+        g_object_unref(call->message);
+        g_object_unref(call->session);
+        return;
+    }
+    try {
+        if (error) throw std::runtime_error(error->message);
+        const guint status = soup_message_get_status(call->message);
+        gsize length = 0;
+        const char* raw = bytes ? static_cast<const char*>(g_bytes_get_data(bytes, &length)) : nullptr;
+        const std::string body = raw ? std::string(raw, length) : std::string();
+        if (status < 200 || status >= 300) {
+            std::string detail = body;
+            try {
+                auto e = json::parse(body);
+                if (e.contains("error") && e["error"].contains("message")) detail = e["error"]["message"].get<std::string>();
+            } catch (...) {}
+            throw std::runtime_error("Gemini API HTTP " + std::to_string(status) + ": " + detail);
+        }
+        const json response = json::parse(body);
+        const std::string text = response.at("candidates").at(0).at("content").at("parts").at(0).at("text").get<std::string>();
+        std::string clean = text;
+        const auto first = clean.find('{');
+        const auto last = clean.rfind('}');
+        if (first == std::string::npos || last == std::string::npos || last < first)
+            throw std::runtime_error("Gemini returned no JSON stroke data.");
+        const json drawing = json::parse(clean.substr(first, last - first + 1));
+        if (!drawing.contains("strokes") || !drawing["strokes"].is_array() || drawing["strokes"].empty())
+            throw std::runtime_error("Gemini returned an empty strokes array.");
+        if (drawing["strokes"].size() > 2000)
+            throw std::runtime_error("Gemini returned too many strokes (limit 2000).");
+        for (const auto& stroke: drawing["strokes"]) {
+            if (!stroke.is_object() || !stroke.contains("points") || !stroke["points"].is_array() ||
+                stroke["points"].size() < 2)
+                throw std::runtime_error("Gemini returned an invalid stroke. Try a shorter request.");
+        }
+        call->server->requireTier(Tier::Draw, "write Gemini-generated ink");
+        const ToolSpec* tool = call->server->getRegistry().findTool("create_strokes");
+        if (!tool || !tool->asyncHandler) throw std::runtime_error("The native editable-ink tool is unavailable.");
+        json args = drawing;
+        args["color"] = "#202124";
+        args["width"] = 1.65;
+        args["profile"] = "ink";
+        args["tremor"] = 0.28;
+        args["spacing"] = 1.0;
+        tool->asyncHandler(args, [](ToolResult) {});
+        geminiMessage(call->server, call->alive, GTK_MESSAGE_INFO,
+                      "Gemini generated editable pen strokes and sent them to the current notebook page.");
+    } catch (const std::exception& e) {
+        geminiMessage(call->server, call->alive, GTK_MESSAGE_ERROR, e.what());
+    }
+    if (bytes) g_bytes_unref(bytes);
+    if (error) g_error_free(error);
+    g_object_unref(call->message);
+    g_object_unref(call->session);
+}
+
+struct GeminiDialogData {
+    McpServer* server;
+    std::shared_ptr<bool> alive;
+};
+
+void geminiDialogResponse(GtkDialog* dialog, gint response, gpointer userData) {
+    std::unique_ptr<GeminiDialogData> data(static_cast<GeminiDialogData*>(userData));
+    if (response != GTK_RESPONSE_ACCEPT) {
+        gtk_widget_destroy(GTK_WIDGET(dialog));
+        return;
+    }
+    auto* keyEntry = GTK_WIDGET(g_object_get_data(G_OBJECT(dialog), "gemini-key"));
+    auto* promptEntry = GTK_WIDGET(g_object_get_data(G_OBJECT(dialog), "gemini-prompt"));
+    const std::string key = gtk_entry_get_text(GTK_ENTRY(keyEntry));
+    const std::string prompt = gtk_entry_get_text(GTK_ENTRY(promptEntry));
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+    if (key.empty() || prompt.empty()) {
+        geminiMessage(data->server, data->alive, GTK_MESSAGE_WARNING, "Enter your Gemini API key and writing request.");
+        return;
+    }
+    const std::string instruction =
+        "You are a handwriting stroke plotter for Xournal++ on a page coordinate plane. "
+        "Convert the requested note into natural-looking handwritten pen strokes, not font glyphs or images. "
+        "Return ONLY JSON: {\"strokes\":[{\"points\":[[x,y],[x,y],...]}]}. "
+        "Use page coordinates x=48..540 and y=72..720. Arrange a readable title, headings and short lines; "
+        "write in the same language/script as the request, including Arabic RTL when requested. "
+        "Each stroke must be a continuous pen-down path with 3..40 points; use separate strokes for separate "
+        "pen lifts. Keep all points inside the coordinate range. Use enough strokes to form the letters and dots. "
+        "Do not return explanatory text, markdown, SVG, or raster data. Request: " + prompt;
+    json payload = {
+        {"contents", json::array({{{"role", "user"}, {"parts", json::array({{{"text", instruction}}})}}})},
+        {"generationConfig", {{"responseMimeType", "application/json"}, {"temperature", 0.25}, {"maxOutputTokens", 8192}}}
+    };
+    SoupSession* session = soup_session_new();
+    SoupMessage* message = soup_message_new("POST",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+    if (!session || !message) {
+        if (session) g_object_unref(session);
+        if (message) g_object_unref(message);
+        geminiMessage(data->server, data->alive, GTK_MESSAGE_ERROR, "Could not initialize the Gemini HTTPS request.");
+        return;
+    }
+    soup_message_headers_append(soup_message_get_request_headers(message), "x-goog-api-key", key.c_str());
+    const std::string serialized = payload.dump();
+    GBytes* body = g_bytes_new(serialized.data(), serialized.size());
+    soup_message_set_request_body_from_bytes(message, "application/json", body);
+    g_bytes_unref(body);
+    auto* call = new GeminiCall{data->server, data->alive, session, message};
+    soup_session_send_and_read_async(session, message, G_PRIORITY_DEFAULT, nullptr, geminiFinished, call);
+}
+}  // namespace
+
+void McpUi::showGeminiWriter() {
+    GtkWidget* parent = server.getControl()->getWindow()->getWindow();
+    GtkWidget* dialog = gtk_dialog_new_with_buttons("Write directly with Gemini",
+        GTK_WINDOW(parent), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        "_Cancel", GTK_RESPONSE_CANCEL, "_Generate editable ink", GTK_RESPONSE_ACCEPT, nullptr);
+    GtkWidget* area = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+    GtkWidget* grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
+    GtkWidget* keyLabel = gtk_label_new("Gemini API key");
+    GtkWidget* key = gtk_entry_new();
+    gtk_entry_set_visibility(GTK_ENTRY(key), FALSE);
+    gtk_entry_set_placeholder_text(GTK_ENTRY(key), "Paste your Google AI Studio API key");
+    GtkWidget* promptLabel = gtk_label_new("What should Gemini write in the notebook?");
+    GtkWidget* prompt = gtk_entry_new();
+    gtk_entry_set_placeholder_text(GTK_ENTRY(prompt), "e.g. Summarize the lesson in Arabic with headings");
+    gtk_widget_set_hexpand(key, TRUE);
+    gtk_widget_set_hexpand(prompt, TRUE);
+    gtk_grid_attach(GTK_GRID(grid), keyLabel, 0, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), key, 0, 1, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), promptLabel, 0, 2, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), prompt, 0, 3, 1, 1);
+    gtk_container_add(GTK_CONTAINER(area), grid);
+    g_object_set_data(G_OBJECT(dialog), "gemini-key", key);
+    g_object_set_data(G_OBJECT(dialog), "gemini-prompt", prompt);
+    auto* data = new GeminiDialogData{&server, server.aliveToken()};
+    g_signal_connect(dialog, "response", G_CALLBACK(geminiDialogResponse), data);
+    gtk_widget_show_all(dialog);
+}
+
 void McpUi::clearLayer(bool merge) {
     Control* ctrl = server.getControl();
     PageRef page = ctrl->getCurrentPage();
@@ -730,6 +899,7 @@ void McpUi::buildMenu() {
         g_object_unref(s);
     }
 #endif
+    section({{"Write with Gemini directly on the page…", "win.gemini-write"}});
     section({{"_Connect an Agent…", "win.mcp-connect"}, {"AI Agent _Settings…", "win.mcp-settings"}});
     const int n = g_menu_model_get_n_items(model);
     g_menu_insert_submenu(G_MENU(model), std::max(0, n - 1), MENU_LABEL, G_MENU_MODEL(sub));
