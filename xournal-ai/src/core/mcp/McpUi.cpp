@@ -74,6 +74,10 @@
 #include <cstring>  // for strcmp
 #include <libsoup/soup.h>  // for Gemini API requests
 #include <fstream>  // for ofstream
+#ifdef G_OS_WIN32
+#include <windows.h>
+#include <wincred.h>
+#endif
 
 #include "ConnectSnippets.h"
 #include "McpConfig.h"
@@ -645,6 +649,44 @@ void McpUi::installActions() {
 
 
 namespace {
+// Keep the Gemini key in the Windows Credential Manager, never in the project or a plain-text settings file.
+constexpr const wchar_t* GEMINI_CREDENTIAL_TARGET = L"XournalAI/GeminiAPIKey";
+
+std::string loadGeminiKey() {
+#ifdef G_OS_WIN32
+    PCREDENTIALW credential = nullptr;
+    if (!CredReadW(GEMINI_CREDENTIAL_TARGET, CRED_TYPE_GENERIC, 0, &credential) || !credential) return {};
+    const char* utf8 = g_utf16_to_utf8(reinterpret_cast<const gunichar2*>(credential->CredentialBlob),
+                                       credential->CredentialBlobSize / sizeof(wchar_t), nullptr, nullptr, nullptr);
+    std::string key = utf8 ? utf8 : "";
+    g_free(const_cast<char*>(utf8));
+    CredFree(credential);
+    return key;
+#else
+    return {};
+#endif
+}
+
+bool saveGeminiKey(const std::string& key) {
+#ifdef G_OS_WIN32
+    gunichar2* utf16 = g_utf8_to_utf16(key.c_str(), -1, nullptr, nullptr, nullptr);
+    if (!utf16) return false;
+    CREDENTIALW credential{};
+    credential.Type = CRED_TYPE_GENERIC;
+    credential.TargetName = const_cast<LPWSTR>(GEMINI_CREDENTIAL_TARGET);
+    credential.CredentialBlob = reinterpret_cast<LPBYTE>(utf16);
+    credential.CredentialBlobSize = static_cast<DWORD>(g_utf16_strlen(utf16, -1) * sizeof(wchar_t));
+    credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    credential.UserName = const_cast<LPWSTR>(L"Gemini API");
+    const bool ok = CredWriteW(&credential, 0) != FALSE;
+    g_free(utf16);
+    return ok;
+#else
+    (void)key;
+    return false;
+#endif
+}
+
 struct GeminiRun {
     McpServer* server = nullptr;
     std::shared_ptr<bool> alive;
@@ -816,50 +858,52 @@ void startGemini(McpServer* server, const std::shared_ptr<bool>& alive, const st
     sendGeminiTurn(run);
 }
 
-struct GeminiDialogData { McpServer* server; std::shared_ptr<bool> alive; };
+struct GeminiDialogData { McpServer* server; std::shared_ptr<bool> alive; std::string request; };
 void geminiDialogResponse(GtkDialog* dialog, gint response, gpointer userData) {
     std::unique_ptr<GeminiDialogData> data(static_cast<GeminiDialogData*>(userData));
     if (response != GTK_RESPONSE_ACCEPT) { gtk_widget_destroy(GTK_WIDGET(dialog)); return; }
     auto* keyEntry = GTK_WIDGET(g_object_get_data(G_OBJECT(dialog), "gemini-key"));
-    auto* promptEntry = GTK_WIDGET(g_object_get_data(G_OBJECT(dialog), "gemini-prompt"));
     const std::string key = gtk_entry_get_text(GTK_ENTRY(keyEntry));
-    const std::string prompt = gtk_entry_get_text(GTK_ENTRY(promptEntry));
     gtk_widget_destroy(GTK_WIDGET(dialog));
-    if (key.empty() || prompt.empty()) {
-        geminiMessage(data->server, data->alive, GTK_MESSAGE_WARNING, "Enter your Gemini API key and request.");
+    if (key.empty()) {
+        geminiMessage(data->server, data->alive, GTK_MESSAGE_WARNING, "Enter your Gemini API key once to save it securely.");
         return;
     }
-    startGemini(data->server, data->alive, key, prompt);
+    if (!saveGeminiKey(key)) {
+        geminiMessage(data->server, data->alive, GTK_MESSAGE_ERROR,
+                      "Windows could not save the Gemini key in Credential Manager.");
+        return;
+    }
+    if (!data->request.empty()) startGemini(data->server, data->alive, key, data->request);
 }
 }  // namespace
 
 void McpUi::showGeminiWriter(const std::string& request) {
+    const std::string savedKey = loadGeminiKey();
+    if (!savedKey.empty() && !request.empty()) {
+        startGemini(&server, server.aliveToken(), savedKey, request);
+        return;
+    }
     GtkWidget* parent = server.getControl()->getWindow()->getWindow();
-    GtkWidget* dialog = gtk_dialog_new_with_buttons("Work with Gemini", GTK_WINDOW(parent),
+    GtkWidget* dialog = gtk_dialog_new_with_buttons(
+        savedKey.empty() ? "Set up Gemini once" : "Change Gemini API key", GTK_WINDOW(parent),
         static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
-        "_Cancel", GTK_RESPONSE_CANCEL, "_Send to Gemini", GTK_RESPONSE_ACCEPT, nullptr);
+        "_Cancel", GTK_RESPONSE_CANCEL, "_Save key", GTK_RESPONSE_ACCEPT, nullptr);
     GtkWidget* grid = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
-    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
-    gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
-    GtkWidget* keyLabel = gtk_label_new("Gemini API key");
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 14);
+    GtkWidget* keyLabel = gtk_label_new(savedKey.empty()
+        ? "Enter your Gemini API key. It will be saved securely on this Windows account."
+        : "Enter a new Gemini API key to replace the saved key.");
+    gtk_label_set_line_wrap(GTK_LABEL(keyLabel), TRUE);
     GtkWidget* key = gtk_entry_new();
     gtk_entry_set_visibility(GTK_ENTRY(key), FALSE);
     gtk_entry_set_placeholder_text(GTK_ENTRY(key), "Google AI Studio API key");
-    GtkWidget* promptLabel = gtk_label_new("What should Gemini do in this notebook?");
-    GtkWidget* prompt = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(prompt), "Ask, write, draw, edit, summarize…");
-    if (!request.empty()) gtk_entry_set_text(GTK_ENTRY(prompt), request.c_str());
     gtk_widget_set_hexpand(key, TRUE);
-    gtk_widget_set_hexpand(prompt, TRUE);
     gtk_grid_attach(GTK_GRID(grid), keyLabel, 0, 0, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), key, 0, 1, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), promptLabel, 0, 2, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), prompt, 0, 3, 1, 1);
     gtk_container_add(GTK_CONTAINER(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), grid);
     g_object_set_data(G_OBJECT(dialog), "gemini-key", key);
-    g_object_set_data(G_OBJECT(dialog), "gemini-prompt", prompt);
-    auto* data = new GeminiDialogData{&server, server.aliveToken()};
+    auto* data = new GeminiDialogData{&server, server.aliveToken(), request};
     g_signal_connect(dialog, "response", G_CALLBACK(geminiDialogResponse), data);
     gtk_widget_show_all(dialog);
 }
