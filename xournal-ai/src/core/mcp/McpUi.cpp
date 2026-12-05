@@ -844,16 +844,41 @@ void startGemini(McpServer* server, const std::shared_ptr<bool>& alive, const st
         return;
     }
     for (const auto& tool: server->getRegistry().tools()) {
-        run->declarations.push_back({{"name", tool.name}, {"description", tool.description},
+        // Gemini must never satisfy a handwriting request with a typed text box. Keep the
+        // create_text handler registered for other internal integrations, but do not expose
+        // it to this Gemini-only notebook workflow.
+        if (tool.name == "create_text") {
+            continue;
+        }
+        std::string description = tool.description;
+        if (tool.name == "write_handwriting") {
+            description +=
+                " REQUIRED FOR ALL WORDS: call this tool whenever any text must appear on the notebook page. "
+                "It performs Arabic/English shaping and creates editable pen centerlines internally. Do not call "
+                "create_strokes to approximate letters or invent glyph coordinates.";
+        }
+        if (tool.name == "create_strokes") {
+            description +=
+                " Use this for freehand sketches and non-text drawings only. Never use it to construct letters, "
+                "words, digits or sentences; call write_handwriting for all textual handwriting.";
+        }
+        run->declarations.push_back({{"name", tool.name}, {"description", description},
                                      {"parameters", tool.inputSchema}});
     }
     const size_t page = api::currentPageIndex(server->getControl());
     const std::string instruction =
-        "You are the native AI assistant inside XournalAI. Use the supplied notebook functions to inspect, draw, "
-        "edit, move, restyle, or delete notebook content. These functions are in-process handlers; never ask the "
-        "user to copy/paste content. Read the current page or selection before editing when needed. Preserve existing "
-        "content unless asked to change it. All drawing/editing must be undoable. Respect tool permission errors and "
-        "never claim an action succeeded unless its function result confirms it. Support Arabic RTL and English LTR. "
+        "You are the native AI handwriting and notebook assistant inside XournalAI. Use the supplied notebook "
+        "functions to inspect, draw, edit, move, restyle, or delete notebook content. These functions are in-process "
+        "handlers; never ask the user to copy/paste content. Read the current page or selection before editing when "
+        "needed. Preserve existing content unless asked to change it. All drawing/editing must be undoable. "
+        "HANDWRITING IS A HARD REQUIREMENT: when any words, digits, notes, explanations, summaries or labels must "
+        "appear on the page, call write_handwriting. Supply the exact text and its top-left page position; the local "
+        "Pango/HarfBuzz handwriting engine handles Arabic contextual shaping, right-to-left ordering, mixed scripts, "
+        "and editable centerline pen-stroke generation. Never use create_strokes to draw letter shapes and never "
+        "invent glyph coordinates. Use create_strokes only for diagrams and non-text sketches. Never use typed text, "
+        "text boxes, HTML, SVG text or create_link for requested handwriting. The create_text tool is intentionally "
+        "unavailable. Preserve the original wording and punctuation; do not transliterate Arabic. "
+        "Respect tool permission errors and never claim an action succeeded unless its function result confirms it. "
         "Current page: " + std::to_string(page + 1) + ". User request: " + prompt;
     run->contents.push_back({{"role", "user"}, {"parts", json::array({{{"text", instruction}}})}});
     sendGeminiTurn(run);

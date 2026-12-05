@@ -23,7 +23,7 @@ target_link_libraries(xournalpp-core
         PUBLIC xoj::defaults xoj::external_modules
         )
 if (WIN32)
-  target_link_libraries(xournalpp-core PRIVATE advapi32)
+  target_link_libraries(xournalpp-core PRIVATE advapi32 gdi32)
 endif()
 target_include_directories(xournalpp-core PUBLIC ${xournalpp_include_dirs})
 add_library(xoj::core ALIAS xournalpp-core)
