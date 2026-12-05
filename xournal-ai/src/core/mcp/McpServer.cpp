@@ -110,6 +110,9 @@ void McpServer::start() {
         return;
     }
     config = McpConfig::load();
+    // Keep the in-process tool registry; Gemini is the only AI transport.
+    // Never expose notebook tools through an external MCP HTTP server.
+    config.enabled = false;
     if (!events) {
         events = std::make_unique<api::EventHub>(control);
     }
