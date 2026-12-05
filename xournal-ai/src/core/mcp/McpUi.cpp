@@ -817,7 +817,7 @@ void sendGeminiTurn(const std::shared_ptr<GeminiRun>& run) {
         {"generationConfig", {{"temperature", 0.2}, {"maxOutputTokens", 8192}}}
     };
     SoupMessage* message = soup_message_new(
-        "POST", "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+        "POST", "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
     if (!message) {
         geminiMessage(run->server, run->alive, GTK_MESSAGE_ERROR, "Could not initialize the Gemini HTTPS request.");
         return;
