@@ -3,12 +3,11 @@ name: Windows x64 build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/gemini-native-agent]
     paths:
       - "xournal-ai/**"
       - "launcher/**"
       - "tools/windows/**"
-      - ".github/workflows/windows-build.yml"
 
 permissions:
   contents: read
@@ -215,12 +214,3 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-      - name: Upload Windows build validation artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: XournalAI-Windows-x64-build-validation
-          path: |
-            workspace/xournal-ai/build/xournalpp.exe
-            workspace/xournal-ai/build/install/**
-          if-no-files-found: error
-          compression-level: 6
