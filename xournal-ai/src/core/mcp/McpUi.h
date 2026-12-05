@@ -203,7 +203,7 @@ private:
     void buildMenu();
     void removeMenu();
     void clearLayer(bool merge);
-    void showGeminiWriter();
+    void showGeminiWriter(const std::string& request = {});
     void applySettings(GtkWidget* dialog);
 
     /// Tracks a GObject without owning it: `ptr` becomes null when the object is destroyed (the main window is

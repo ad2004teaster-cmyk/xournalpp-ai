@@ -94,9 +94,7 @@ AiToolbar::AiToolbar(GtkWidget* mainBox, int position, ActionHandler h): handler
                              auto* self = static_cast<AiToolbar*>(d);
                              const std::string kind =
                                      static_cast<const char*>(g_object_get_data(G_OBJECT(btn), "ai-kind"));
-                             if (kind == "command" && self->commandOpener) {
-                                 self->commandOpener();
-                             } else if (kind == "command") {
+                             if (kind == "command") {
                                  self->promptCommand();
                              } else if (self->handler) {
                                  self->handler(kind, "");
@@ -110,6 +108,33 @@ AiToolbar::AiToolbar(GtkWidget* mainBox, int position, ActionHandler h): handler
             gtk_toolbar_insert(GTK_TOOLBAR(toolbar), gtk_separator_tool_item_new(), -1);
         }
         gtk_toolbar_insert(GTK_TOOLBAR(toolbar), item, -1);
+    }
+
+    // Always-visible command field: prompts are entered in the notebook toolbar, not a detached dialog/popover.
+    {
+        GtkToolItem* inputItem = gtk_tool_item_new();
+        GtkWidget* inputBox = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        GtkWidget* entry = gtk_entry_new();
+        commandEntry = entry;
+        gtk_buildable_set_name(GTK_BUILDABLE(entry), "geminiInlinePrompt");
+        gtk_entry_set_width_chars(GTK_ENTRY(entry), 28);
+        gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "Ask Gemini to write, draw, edit…");
+        GtkWidget* send = gtk_button_new_with_label("Send");
+        gtk_widget_set_tooltip_text(send, "Send the instruction to Gemini; it works on the current selection or page");
+        gtk_box_pack_start(GTK_BOX(inputBox), entry, TRUE, TRUE, 0);
+        gtk_box_pack_start(GTK_BOX(inputBox), send, FALSE, FALSE, 0);
+        gtk_container_add(GTK_CONTAINER(inputItem), inputBox);
+        gtk_tool_item_set_expand(inputItem, TRUE);
+        gtk_toolbar_insert(GTK_TOOLBAR(toolbar), inputItem, -1);
+        auto submit = +[](GtkWidget*, gpointer data) {
+            auto* self = static_cast<AiToolbar*>(data);
+            const std::string prompt = gtk_entry_get_text(GTK_ENTRY(self->commandEntry));
+            if (prompt.empty()) return;
+            gtk_entry_set_text(GTK_ENTRY(self->commandEntry), "");
+            if (self->handler) self->handler("command", prompt);
+        };
+        g_signal_connect(entry, "activate", G_CALLBACK(submit), this);
+        g_signal_connect(send, "clicked", G_CALLBACK(submit), this);
     }
 
     gtk_toolbar_insert(GTK_TOOLBAR(toolbar), gtk_separator_tool_item_new(), -1);
@@ -159,11 +184,11 @@ AiToolbar::AiToolbar(GtkWidget* mainBox, int position, ActionHandler h): handler
     // The Windows build intentionally has no VTE terminal. Keep the provider entry point visible instead of
     // leaving a disabled Terminal button in the toolbar.
     GtkToolItem* connect = gtk_tool_button_new(
-            gtk_image_new_from_icon_name("network-server-symbolic", GTK_ICON_SIZE_SMALL_TOOLBAR), "Connect AI");
+            gtk_image_new_from_icon_name("dialog-password-symbolic", GTK_ICON_SIZE_SMALL_TOOLBAR), "Gemini key");
     gtk_tool_item_set_is_important(connect, TRUE);
     gtk_tool_item_set_tooltip_text(connect,
-                                   "Connect ChatGPT Codex, Google Antigravity, or Claude Code using your own account");
-    gtk_buildable_set_name(GTK_BUILDABLE(connect), "aiConnectProvider");
+                                   "Save or replace your Gemini API key once. It is stored in Windows Credential Manager.");
+    gtk_buildable_set_name(GTK_BUILDABLE(connect), "geminiKeySettings");
     g_signal_connect(connect, "clicked", G_CALLBACK(+[](GtkToolButton*, gpointer d) {
                          auto* self = static_cast<AiToolbar*>(d);
                          if (self->connectOpener) {
@@ -203,47 +228,8 @@ void AiToolbar::openCommand() {
 }
 
 void AiToolbar::promptCommand() {
-    if (!toolbar || !commandItem) {
-        return;
-    }
-    GtkWidget* popover = gtk_popover_new(GTK_WIDGET(commandItem));
-    gtk_buildable_set_name(GTK_BUILDABLE(popover), "aiCommandPopover");
-    GtkWidget* box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    g_object_set(box, "margin", 8, nullptr);
-    GtkWidget* entry = gtk_entry_new();
-    gtk_buildable_set_name(GTK_BUILDABLE(entry), "aiCommandEntry");
-    gtk_entry_set_width_chars(GTK_ENTRY(entry), 48);
-    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "What should the AI do with the selection (or the page)?");
-    gtk_box_pack_start(GTK_BOX(box), entry, TRUE, TRUE, 0);
-    gtk_container_add(GTK_CONTAINER(popover), box);
-    g_signal_connect(entry, "activate", G_CALLBACK(+[](GtkEntry* e, gpointer d) {
-                         auto* self = static_cast<AiToolbar*>(d);
-                         const std::string text = gtk_entry_get_text(e);
-                         GtkWidget* pop = gtk_widget_get_ancestor(GTK_WIDGET(e), GTK_TYPE_POPOVER);
-                         if (pop) {
-                             gtk_widget_destroy(pop);
-                         }
-                         if (!text.empty() && self->handler) {
-                             self->handler("command", text);
-                         }
-                     }),
-                     this);
-    g_signal_connect(popover, "closed", G_CALLBACK(+[](GtkPopover* p, gpointer) {
-                         // destroyed after closing (idle: not inside its own signal)
-                         g_idle_add(
-                                 [](gpointer w) -> gboolean {
-                                     if (GTK_IS_WIDGET(w)) {
-                                         gtk_widget_destroy(GTK_WIDGET(w));
-                                     }
-                                     g_object_unref(w);
-                                     return G_SOURCE_REMOVE;
-                                 },
-                                 g_object_ref(p));
-                     }),
-                     nullptr);
-    gtk_widget_show_all(popover);
-    gtk_popover_popup(GTK_POPOVER(popover));
-    gtk_widget_grab_focus(entry);
+    if (!toolbar || !commandEntry) return;
+    gtk_widget_grab_focus(commandEntry);
 }
 
 }  // namespace xoj::assistant

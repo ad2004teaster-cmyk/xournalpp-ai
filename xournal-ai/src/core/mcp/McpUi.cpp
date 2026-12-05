@@ -74,6 +74,11 @@
 #include <cstring>  // for strcmp
 #include <libsoup/soup.h>  // for Gemini API requests
 #include <fstream>  // for ofstream
+#ifdef G_OS_WIN32
+#include <windows.h>
+#include <wincred.h>
+#include <cwchar>
+#endif
 
 #include "ConnectSnippets.h"
 #include "McpConfig.h"
@@ -645,12 +650,56 @@ void McpUi::installActions() {
 
 
 namespace {
-struct GeminiCall {
-    McpServer* server;
+// Keep the Gemini key in the Windows Credential Manager, never in the project or a plain-text settings file.
+constexpr const wchar_t* GEMINI_CREDENTIAL_TARGET = L"XournalAI/GeminiAPIKey";
+
+std::string loadGeminiKey() {
+#ifdef G_OS_WIN32
+    PCREDENTIALW credential = nullptr;
+    if (!CredReadW(GEMINI_CREDENTIAL_TARGET, CRED_TYPE_GENERIC, 0, &credential) || !credential) return {};
+    const char* utf8 = g_utf16_to_utf8(reinterpret_cast<const gunichar2*>(credential->CredentialBlob),
+                                       static_cast<glong>(credential->CredentialBlobSize / sizeof(wchar_t)), nullptr, nullptr, nullptr);
+    std::string key = utf8 ? utf8 : "";
+    g_free(const_cast<char*>(utf8));
+    CredFree(credential);
+    return key;
+#else
+    return {};
+#endif
+}
+
+bool saveGeminiKey(const std::string& key) {
+#ifdef G_OS_WIN32
+    gunichar2* utf16 = g_utf8_to_utf16(key.c_str(), -1, nullptr, nullptr, nullptr);
+    if (!utf16) return false;
+    CREDENTIALW credential{};
+    credential.Type = CRED_TYPE_GENERIC;
+    credential.TargetName = const_cast<LPWSTR>(GEMINI_CREDENTIAL_TARGET);
+    credential.CredentialBlob = reinterpret_cast<LPBYTE>(utf16);
+    credential.CredentialBlobSize = static_cast<DWORD>(std::wcslen(reinterpret_cast<const wchar_t*>(utf16)) * sizeof(wchar_t));
+    credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
+    credential.UserName = const_cast<LPWSTR>(L"Gemini API");
+    const bool ok = CredWriteW(&credential, 0) != FALSE;
+    g_free(utf16);
+    return ok;
+#else
+    (void)key;
+    return false;
+#endif
+}
+
+struct GeminiRun {
+    McpServer* server = nullptr;
     std::shared_ptr<bool> alive;
-    SoupSession* session;
-    SoupMessage* message;
+    SoupSession* session = nullptr;
+    std::string apiKey;
+    json contents = json::array();
+    json declarations = json::array();
+    int rounds = 0;
+    int calls = 0;
+    ~GeminiRun() { if (session) g_object_unref(session); }
 };
+struct GeminiRequest { std::shared_ptr<GeminiRun> run; SoupMessage* message = nullptr; };
 
 void geminiMessage(McpServer* server, const std::shared_ptr<bool>& alive, GtkMessageType type,
                    const std::string& message) {
@@ -664,148 +713,198 @@ void geminiMessage(McpServer* server, const std::shared_ptr<bool>& alive, GtkMes
     gtk_widget_show(dialog);
 }
 
-void geminiFinished(GObject*, GAsyncResult* result, gpointer userData) {
-    std::unique_ptr<GeminiCall> call(static_cast<GeminiCall*>(userData));
+void sendGeminiTurn(const std::shared_ptr<GeminiRun>& run);
+void executeGeminiCalls(const std::shared_ptr<GeminiRun>& run, const json& calls, size_t index, json responses) {
+    if (!run->alive || !*run->alive) return;
+    if (index >= calls.size()) {
+        run->contents.push_back({{"role", "user"}, {"parts", std::move(responses)}});
+        sendGeminiTurn(run);
+        return;
+    }
+    if (++run->calls > 32) {
+        geminiMessage(run->server, run->alive, GTK_MESSAGE_WARNING,
+                      "Gemini reached the 32-tool-call safety limit for this request.");
+        return;
+    }
+    const json functionCall = calls[index].value("functionCall", json::object());
+    const std::string name = functionCall.value("name", "");
+    const json args = functionCall.value("args", json::object());
+    const ToolSpec* tool = run->server->getRegistry().findTool(name);
+    auto completed = std::make_shared<bool>(false);
+    auto finish = [run, calls, index, responses, name, completed](ToolResult result) mutable {
+        if (*completed) return;
+        *completed = true;
+        responses.push_back({{"functionResponse", {{"name", name}, {"response", result.toJson()}}}});
+        if (auto* ui = run->server->getUi()) ui->toolFinished();
+        executeGeminiCalls(run, calls, index + 1, std::move(responses));
+    };
+    if (!tool) { finish(ToolResult::error("Unknown notebook tool: " + name)); return; }
+    if (!args.is_object()) { finish(ToolResult::error("Tool arguments must be a JSON object.")); return; }
+    if (api::AgentGate::paused() && name != "app_status") {
+        finish(ToolResult::error("AI actions are paused by the user.")); return;
+    }
+    if (!run->server->getConfig().allows(tool->tier)) {
+        finish(ToolResult::error(McpServer::permissionMessage(tool->tier, "Gemini tool '" + name + "'"))); return;
+    }
+    if (auto* ui = run->server->getUi()) ui->toolStarted(name);
+    try {
+        if (tool->asyncHandler) tool->asyncHandler(args, finish);
+        else if (tool->handler) finish(tool->handler(args));
+        else finish(ToolResult::error("This tool has no in-process handler."));
+    } catch (const std::exception& e) {
+        finish(ToolResult::error(e.what()));
+    } catch (...) {
+        finish(ToolResult::error("Unknown error while running notebook tool."));
+    }
+}
+
+void geminiTurnFinished(GObject*, GAsyncResult* result, gpointer userData) {
+    std::unique_ptr<GeminiRequest> request(static_cast<GeminiRequest*>(userData));
+    auto run = request->run;
     GError* error = nullptr;
-    GBytes* bytes = soup_session_send_and_read_finish(call->session, result, &error);
-    if (!call->alive || !*call->alive) {
+    GBytes* bytes = soup_session_send_and_read_finish(run->session, result, &error);
+    if (!run->alive || !*run->alive) {
         if (bytes) g_bytes_unref(bytes);
         if (error) g_error_free(error);
-        g_object_unref(call->message);
-        g_object_unref(call->session);
+        g_object_unref(request->message);
         return;
     }
     try {
         if (error) throw std::runtime_error(error->message);
-        const guint status = soup_message_get_status(call->message);
+        const guint status = soup_message_get_status(request->message);
         gsize length = 0;
         const char* raw = bytes ? static_cast<const char*>(g_bytes_get_data(bytes, &length)) : nullptr;
         const std::string body = raw ? std::string(raw, length) : std::string();
         if (status < 200 || status >= 300) {
             std::string detail = body;
             try {
-                auto e = json::parse(body);
-                if (e.contains("error") && e["error"].contains("message")) detail = e["error"]["message"].get<std::string>();
+                const auto e = json::parse(body);
+                if (e.contains("error") && e["error"].contains("message"))
+                    detail = e["error"]["message"].get<std::string>();
             } catch (...) {}
             throw std::runtime_error("Gemini API HTTP " + std::to_string(status) + ": " + detail);
         }
         const json response = json::parse(body);
-        const std::string text = response.at("candidates").at(0).at("content").at("parts").at(0).at("text").get<std::string>();
-        std::string clean = text;
-        const auto first = clean.find('{');
-        const auto last = clean.rfind('}');
-        if (first == std::string::npos || last == std::string::npos || last < first)
-            throw std::runtime_error("Gemini returned no JSON stroke data.");
-        const json drawing = json::parse(clean.substr(first, last - first + 1));
-        if (!drawing.contains("strokes") || !drawing["strokes"].is_array() || drawing["strokes"].empty())
-            throw std::runtime_error("Gemini returned an empty strokes array.");
-        if (drawing["strokes"].size() > 2000)
-            throw std::runtime_error("Gemini returned too many strokes (limit 2000).");
-        for (const auto& stroke: drawing["strokes"]) {
-            if (!stroke.is_object() || !stroke.contains("points") || !stroke["points"].is_array() ||
-                stroke["points"].size() < 2)
-                throw std::runtime_error("Gemini returned an invalid stroke. Try a shorter request.");
+        const json content = response.at("candidates").at(0).at("content");
+        const json parts = content.value("parts", json::array());
+        json calls = json::array();
+        std::string answer;
+        for (const auto& part: parts) {
+            if (part.contains("functionCall")) calls.push_back(part);
+            if (part.contains("text") && part["text"].is_string()) answer += part["text"].get<std::string>();
         }
-        call->server->requireTier(Tier::Draw, "write Gemini-generated ink");
-        const ToolSpec* tool = call->server->getRegistry().findTool("create_strokes");
-        if (!tool || !tool->asyncHandler) throw std::runtime_error("The native editable-ink tool is unavailable.");
-        json args = drawing;
-        args["color"] = "#202124";
-        args["width"] = 1.65;
-        args["profile"] = "ink";
-        args["tremor"] = 0.28;
-        args["spacing"] = 1.0;
-        tool->asyncHandler(args, [](ToolResult) {});
-        geminiMessage(call->server, call->alive, GTK_MESSAGE_INFO,
-                      "Gemini generated editable pen strokes and sent them to the current notebook page.");
+        if (!calls.empty()) {
+            if (++run->rounds > 10) throw std::runtime_error("Gemini reached the 10-turn tool-use safety limit.");
+            run->contents.push_back(content);
+            executeGeminiCalls(run, calls, 0, json::array());
+        } else {
+            geminiMessage(run->server, run->alive, GTK_MESSAGE_INFO,
+                          answer.empty() ? "Gemini completed the request." : answer);
+        }
     } catch (const std::exception& e) {
-        geminiMessage(call->server, call->alive, GTK_MESSAGE_ERROR, e.what());
+        geminiMessage(run->server, run->alive, GTK_MESSAGE_ERROR, e.what());
     }
     if (bytes) g_bytes_unref(bytes);
     if (error) g_error_free(error);
-    g_object_unref(call->message);
-    g_object_unref(call->session);
+    g_object_unref(request->message);
 }
 
-struct GeminiDialogData {
-    McpServer* server;
-    std::shared_ptr<bool> alive;
-};
-
-void geminiDialogResponse(GtkDialog* dialog, gint response, gpointer userData) {
-    std::unique_ptr<GeminiDialogData> data(static_cast<GeminiDialogData*>(userData));
-    if (response != GTK_RESPONSE_ACCEPT) {
-        gtk_widget_destroy(GTK_WIDGET(dialog));
-        return;
-    }
-    auto* keyEntry = GTK_WIDGET(g_object_get_data(G_OBJECT(dialog), "gemini-key"));
-    auto* promptEntry = GTK_WIDGET(g_object_get_data(G_OBJECT(dialog), "gemini-prompt"));
-    const std::string key = gtk_entry_get_text(GTK_ENTRY(keyEntry));
-    const std::string prompt = gtk_entry_get_text(GTK_ENTRY(promptEntry));
-    gtk_widget_destroy(GTK_WIDGET(dialog));
-    if (key.empty() || prompt.empty()) {
-        geminiMessage(data->server, data->alive, GTK_MESSAGE_WARNING, "Enter your Gemini API key and writing request.");
-        return;
-    }
-    const std::string instruction =
-        "You are a handwriting stroke plotter for Xournal++ on a page coordinate plane. "
-        "Convert the requested note into natural-looking handwritten pen strokes, not font glyphs or images. "
-        "Return ONLY JSON: {\"strokes\":[{\"points\":[[x,y],[x,y],...]}]}. "
-        "Use page coordinates x=48..540 and y=72..720. Arrange a readable title, headings and short lines; "
-        "write in the same language/script as the request, including Arabic RTL when requested. "
-        "Each stroke must be a continuous pen-down path with 3..40 points; use separate strokes for separate "
-        "pen lifts. Keep all points inside the coordinate range. Use enough strokes to form the letters and dots. "
-        "Do not return explanatory text, markdown, SVG, or raster data. Request: " + prompt;
+void sendGeminiTurn(const std::shared_ptr<GeminiRun>& run) {
+    if (!run->alive || !*run->alive) return;
     json payload = {
-        {"contents", json::array({{{"role", "user"}, {"parts", json::array({{{"text", instruction}}})}}})},
-        {"generationConfig", {{"responseMimeType", "application/json"}, {"temperature", 0.25}, {"maxOutputTokens", 8192}}}
+        {"contents", run->contents},
+        {"tools", json::array({{{"functionDeclarations", run->declarations}}})},
+        {"toolConfig", {{"functionCallingConfig", {{"mode", "AUTO"}}}}},
+        {"generationConfig", {{"temperature", 0.2}, {"maxOutputTokens", 8192}}}
     };
-    SoupSession* session = soup_session_new();
-    SoupMessage* message = soup_message_new("POST",
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent");
-    if (!session || !message) {
-        if (session) g_object_unref(session);
-        if (message) g_object_unref(message);
-        geminiMessage(data->server, data->alive, GTK_MESSAGE_ERROR, "Could not initialize the Gemini HTTPS request.");
+    SoupMessage* message = soup_message_new(
+        "POST", "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent");
+    if (!message) {
+        geminiMessage(run->server, run->alive, GTK_MESSAGE_ERROR, "Could not initialize the Gemini HTTPS request.");
         return;
     }
-    soup_message_headers_append(soup_message_get_request_headers(message), "x-goog-api-key", key.c_str());
+    soup_message_headers_append(soup_message_get_request_headers(message), "x-goog-api-key", run->apiKey.c_str());
     const std::string serialized = payload.dump();
     GBytes* body = g_bytes_new(serialized.data(), serialized.size());
     soup_message_set_request_body_from_bytes(message, "application/json", body);
     g_bytes_unref(body);
-    auto* call = new GeminiCall{data->server, data->alive, session, message};
-    soup_session_send_and_read_async(session, message, G_PRIORITY_DEFAULT, nullptr, geminiFinished, call);
+    auto* request = new GeminiRequest{run, message};
+    soup_session_send_and_read_async(run->session, message, G_PRIORITY_DEFAULT, nullptr, geminiTurnFinished, request);
+}
+
+void startGemini(McpServer* server, const std::shared_ptr<bool>& alive, const std::string& apiKey,
+                 const std::string& prompt) {
+    auto run = std::make_shared<GeminiRun>();
+    run->server = server;
+    run->alive = alive;
+    run->apiKey = apiKey;
+    run->session = soup_session_new();
+    if (!run->session) {
+        geminiMessage(server, alive, GTK_MESSAGE_ERROR, "Could not initialize the Gemini network session.");
+        return;
+    }
+    for (const auto& tool: server->getRegistry().tools()) {
+        run->declarations.push_back({{"name", tool.name}, {"description", tool.description},
+                                     {"parameters", tool.inputSchema}});
+    }
+    const size_t page = api::currentPageIndex(server->getControl());
+    const std::string instruction =
+        "You are the native AI assistant inside XournalAI. Use the supplied notebook functions to inspect, draw, "
+        "edit, move, restyle, or delete notebook content. These functions are in-process handlers; never ask the "
+        "user to copy/paste content. Read the current page or selection before editing when needed. Preserve existing "
+        "content unless asked to change it. All drawing/editing must be undoable. Respect tool permission errors and "
+        "never claim an action succeeded unless its function result confirms it. Support Arabic RTL and English LTR. "
+        "Current page: " + std::to_string(page + 1) + ". User request: " + prompt;
+    run->contents.push_back({{"role", "user"}, {"parts", json::array({{{"text", instruction}}})}});
+    sendGeminiTurn(run);
+}
+
+struct GeminiDialogData { McpServer* server; std::shared_ptr<bool> alive; std::string request; };
+void geminiDialogResponse(GtkDialog* dialog, gint response, gpointer userData) {
+    std::unique_ptr<GeminiDialogData> data(static_cast<GeminiDialogData*>(userData));
+    if (response != GTK_RESPONSE_ACCEPT) { gtk_widget_destroy(GTK_WIDGET(dialog)); return; }
+    auto* keyEntry = GTK_WIDGET(g_object_get_data(G_OBJECT(dialog), "gemini-key"));
+    const std::string key = gtk_entry_get_text(GTK_ENTRY(keyEntry));
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+    if (key.empty()) {
+        geminiMessage(data->server, data->alive, GTK_MESSAGE_WARNING, "Enter your Gemini API key once to save it securely.");
+        return;
+    }
+    if (!saveGeminiKey(key)) {
+        geminiMessage(data->server, data->alive, GTK_MESSAGE_ERROR,
+                      "Windows could not save the Gemini key in Credential Manager.");
+        return;
+    }
+    if (!data->request.empty()) startGemini(data->server, data->alive, key, data->request);
 }
 }  // namespace
 
-void McpUi::showGeminiWriter() {
+void McpUi::showGeminiWriter(const std::string& request) {
+    const std::string savedKey = loadGeminiKey();
+    if (!savedKey.empty() && !request.empty()) {
+        startGemini(&server, server.aliveToken(), savedKey, request);
+        return;
+    }
     GtkWidget* parent = server.getControl()->getWindow()->getWindow();
-    GtkWidget* dialog = gtk_dialog_new_with_buttons("Write directly with Gemini",
-        GTK_WINDOW(parent), static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
-        "_Cancel", GTK_RESPONSE_CANCEL, "_Generate editable ink", GTK_RESPONSE_ACCEPT, nullptr);
-    GtkWidget* area = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+    GtkWidget* dialog = gtk_dialog_new_with_buttons(
+        savedKey.empty() ? "Set up Gemini once" : "Change Gemini API key", GTK_WINDOW(parent),
+        static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
+        "_Cancel", GTK_RESPONSE_CANCEL, "_Save key", GTK_RESPONSE_ACCEPT, nullptr);
     GtkWidget* grid = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
-    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
-    gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
-    GtkWidget* keyLabel = gtk_label_new("Gemini API key");
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 14);
+    GtkWidget* keyLabel = gtk_label_new(savedKey.empty()
+        ? "Enter your Gemini API key. It will be saved securely on this Windows account."
+        : "Enter a new Gemini API key to replace the saved key.");
+    gtk_label_set_line_wrap(GTK_LABEL(keyLabel), TRUE);
     GtkWidget* key = gtk_entry_new();
     gtk_entry_set_visibility(GTK_ENTRY(key), FALSE);
-    gtk_entry_set_placeholder_text(GTK_ENTRY(key), "Paste your Google AI Studio API key");
-    GtkWidget* promptLabel = gtk_label_new("What should Gemini write in the notebook?");
-    GtkWidget* prompt = gtk_entry_new();
-    gtk_entry_set_placeholder_text(GTK_ENTRY(prompt), "e.g. Summarize the lesson in Arabic with headings");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(key), "Google AI Studio API key");
     gtk_widget_set_hexpand(key, TRUE);
-    gtk_widget_set_hexpand(prompt, TRUE);
     gtk_grid_attach(GTK_GRID(grid), keyLabel, 0, 0, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), key, 0, 1, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), promptLabel, 0, 2, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), prompt, 0, 3, 1, 1);
-    gtk_container_add(GTK_CONTAINER(area), grid);
+    gtk_container_add(GTK_CONTAINER(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), grid);
     g_object_set_data(G_OBJECT(dialog), "gemini-key", key);
-    g_object_set_data(G_OBJECT(dialog), "gemini-prompt", prompt);
-    auto* data = new GeminiDialogData{&server, server.aliveToken()};
+    auto* data = new GeminiDialogData{&server, server.aliveToken(), request};
     g_signal_connect(dialog, "response", G_CALLBACK(geminiDialogResponse), data);
     gtk_widget_show_all(dialog);
 }
@@ -900,7 +999,7 @@ void McpUi::buildMenu() {
     }
 #endif
     section({{"Write with Gemini directly on the page…", "win.gemini-write"}});
-    section({{"_Connect an Agent…", "win.mcp-connect"}, {"AI Agent _Settings…", "win.mcp-settings"}});
+    
     const int n = g_menu_model_get_n_items(model);
     g_menu_insert_submenu(G_MENU(model), std::max(0, n - 1), MENU_LABEL, G_MENU_MODEL(sub));
     g_object_unref(sub);
@@ -1998,14 +2097,7 @@ void McpUi::submitAsk(const std::string& command, const std::string& text) {
                                     assistant::ThinkingOverlay::State::Queued);
         desc += " [zone " + std::to_string(zone) + "]";
     }
-    if (auto* hub = server.getEvents()) {
-        hub->pushIntent(page, ids, c.area, desc);
-    }
-#ifdef ENABLE_AI_TERMINAL
-    if (eventPump) {
-        eventPump->addIntent(desc, zone);
-    }
-#endif
+    showGeminiWriter(desc);
     if (thinkingOverlay && c.markKey) {
         // The marks stay while the AI works on it and go when it is done (or failed, or the zone is dismissed)
         zone ? thinkingOverlay->bindMarks(c.markKey, zone) : thinkingOverlay->setMarks(c.markKey, 0, {});
@@ -3267,7 +3359,7 @@ void McpUi::buildToolbar() {
     }
     aiToolbar = std::make_unique<assistant::AiToolbar>(
             mainBox, position, [this](const std::string& kind, const std::string& text) { aiAction(kind, text); });
-    aiToolbar->setConnectOpener([this] { showConnect(); });
+    aiToolbar->setConnectOpener([this] { showGeminiWriter(); });
     // The tools used most, as big buttons; the AI ones are run here, the rest by the app's own actions
     quickTools = std::make_unique<assistant::QuickTools>(
             server.getControl(), Util::getConfigFile("quick-tools.json"), [this](const std::string& id) {
@@ -3443,14 +3535,7 @@ std::string McpUi::aiAction(const std::string& kind, const std::string& text) {
                                     assistant::ThinkingOverlay::State::Queued);
         desc += " [zone " + std::to_string(zone) + "]";
     }
-    if (hub) {
-        hub->pushIntent(page, ids, area, desc);
-    }
-#ifdef ENABLE_AI_TERMINAL
-    if (eventPump) {
-        eventPump->addIntent(desc, zone);
-    }
-#endif
+    showGeminiWriter(desc);
     return desc;
 }
 

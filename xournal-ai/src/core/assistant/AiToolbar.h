@@ -45,6 +45,7 @@ public:
 private:
     GtkWidget* toolbar = nullptr;  ///< weak
     GtkToolItem* commandItem = nullptr;
+    GtkWidget* commandEntry = nullptr;
     ActionHandler handler;
     std::function<void()> commandOpener;
     std::function<void()> connectOpener;
