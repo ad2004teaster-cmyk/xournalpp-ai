@@ -11,6 +11,7 @@ void registerAll(McpServer& server) {
     registerFileTools(server);
     registerExportTools(server);
     registerDrawTools(server);
+    registerHandwritingTools(server);
     registerContentTools(server);
     registerSvgTools(server);
     registerPlacementTools(server);

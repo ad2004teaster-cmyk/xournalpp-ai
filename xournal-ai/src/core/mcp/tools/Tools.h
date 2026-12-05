@@ -30,6 +30,7 @@ void registerGuideTools(McpServer& server);
 void registerFileTools(McpServer& server);
 void registerExportTools(McpServer& server);
 void registerDrawTools(McpServer& server);
+void registerHandwritingTools(McpServer& server);
 void registerContentTools(McpServer& server);
 void registerSvgTools(McpServer& server);
 void registerPlacementTools(McpServer& server);

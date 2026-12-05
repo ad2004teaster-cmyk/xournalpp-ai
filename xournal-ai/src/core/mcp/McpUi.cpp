@@ -851,13 +851,16 @@ void startGemini(McpServer* server, const std::shared_ptr<bool>& alive, const st
             continue;
         }
         std::string description = tool.description;
+        if (tool.name == "write_handwriting") {
+            description +=
+                " REQUIRED FOR ALL WORDS: call this tool whenever any text must appear on the notebook page. "
+                "It performs Arabic/English shaping and creates editable pen centerlines internally. Do not call "
+                "create_strokes to approximate letters or invent glyph coordinates.";
+        }
         if (tool.name == "create_strokes") {
             description +=
-                " IMPORTANT FOR WRITING: this is the only available way to write words or sentences in the notebook. "
-                "Every requested word must be rendered as editable pen strokes, never as typed text. For Arabic, "
-                "write right-to-left with connected letter forms and correctly placed dots; for English, write "
-                "left-to-right. Use natural handwritten baseline variation, consistent letter height and spacing, "
-                "and pen pressure profiles. Return actual stroke polylines in page coordinates.";
+                " Use this for freehand sketches and non-text drawings only. Never use it to construct letters, "
+                "words, digits or sentences; call write_handwriting for all textual handwriting.";
         }
         run->declarations.push_back({{"name", tool.name}, {"description", description},
                                      {"parameters", tool.inputSchema}});
@@ -868,15 +871,13 @@ void startGemini(McpServer* server, const std::shared_ptr<bool>& alive, const st
         "functions to inspect, draw, edit, move, restyle, or delete notebook content. These functions are in-process "
         "handlers; never ask the user to copy/paste content. Read the current page or selection before editing when "
         "needed. Preserve existing content unless asked to change it. All drawing/editing must be undoable. "
-        "HANDWRITING IS A HARD REQUIREMENT: when the user asks you to write, add notes, explain, summarize, label, "
-        "or put any words on the page, you MUST call create_strokes and draw the letters as actual editable pen "
-        "polylines. Never use typed text, text boxes, fonts, HTML, SVG text, or create_link to render requested "
-        "writing. The create_text tool is intentionally unavailable. For Arabic, write connected Arabic letter "
-        "shapes in correct right-to-left order, including contextual initial/medial/final forms and correctly "
-        "placed dots; do not draw disconnected Latin-like approximations or transliterate. For English, use "
-        "left-to-right cursive-like student handwriting. Keep words readable, align them naturally on ruled lines, "
-        "vary stroke width subtly, and place all strokes within the page bounds. If you cannot faithfully render "
-        "a requested script as handwriting, say so instead of silently falling back to keyboard-style text. "
+        "HANDWRITING IS A HARD REQUIREMENT: when any words, digits, notes, explanations, summaries or labels must "
+        "appear on the page, call write_handwriting. Supply the exact text and its top-left page position; the local "
+        "Pango/HarfBuzz handwriting engine handles Arabic contextual shaping, right-to-left ordering, mixed scripts, "
+        "and editable centerline pen-stroke generation. Never use create_strokes to draw letter shapes and never "
+        "invent glyph coordinates. Use create_strokes only for diagrams and non-text sketches. Never use typed text, "
+        "text boxes, HTML, SVG text or create_link for requested handwriting. The create_text tool is intentionally "
+        "unavailable. Preserve the original wording and punctuation; do not transliterate Arabic. "
         "Respect tool permission errors and never claim an action succeeded unless its function result confirms it. "
         "Current page: " + std::to_string(page + 1) + ". User request: " + prompt;
     run->contents.push_back({{"role", "user"}, {"parts", json::array({{{"text", instruction}}})}});
