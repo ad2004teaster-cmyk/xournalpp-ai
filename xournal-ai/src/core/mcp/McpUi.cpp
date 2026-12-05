@@ -77,6 +77,7 @@
 #ifdef G_OS_WIN32
 #include <windows.h>
 #include <wincred.h>
+#include <cwchar>
 #endif
 
 #include "ConnectSnippets.h"
@@ -657,7 +658,7 @@ std::string loadGeminiKey() {
     PCREDENTIALW credential = nullptr;
     if (!CredReadW(GEMINI_CREDENTIAL_TARGET, CRED_TYPE_GENERIC, 0, &credential) || !credential) return {};
     const char* utf8 = g_utf16_to_utf8(reinterpret_cast<const gunichar2*>(credential->CredentialBlob),
-                                       credential->CredentialBlobSize / sizeof(wchar_t), nullptr, nullptr, nullptr);
+                                       static_cast<glong>(credential->CredentialBlobSize / sizeof(wchar_t)), nullptr, nullptr, nullptr);
     std::string key = utf8 ? utf8 : "";
     g_free(const_cast<char*>(utf8));
     CredFree(credential);
@@ -675,7 +676,7 @@ bool saveGeminiKey(const std::string& key) {
     credential.Type = CRED_TYPE_GENERIC;
     credential.TargetName = const_cast<LPWSTR>(GEMINI_CREDENTIAL_TARGET);
     credential.CredentialBlob = reinterpret_cast<LPBYTE>(utf16);
-    credential.CredentialBlobSize = static_cast<DWORD>(g_utf16_strlen(utf16, -1) * sizeof(wchar_t));
+    credential.CredentialBlobSize = static_cast<DWORD>(std::wcslen(reinterpret_cast<const wchar_t*>(utf16)) * sizeof(wchar_t));
     credential.Persist = CRED_PERSIST_LOCAL_MACHINE;
     credential.UserName = const_cast<LPWSTR>(L"Gemini API");
     const bool ok = CredWriteW(&credential, 0) != FALSE;
