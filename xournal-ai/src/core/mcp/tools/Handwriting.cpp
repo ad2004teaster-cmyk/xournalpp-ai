@@ -16,6 +16,7 @@
 #include <string>
 #include <unordered_set>
 #include <vector>
+#include <shared_mutex>
 
 #include <cairo.h>
 #include <pango/pango.h>
@@ -36,6 +37,9 @@
 #endif
 
 #include "control/Control.h"
+#include "model/BackgroundConfig.h"
+#include "model/Document.h"
+#include "model/XojPage.h"
 #include "mcp/McpServer.h"
 #include "mcp/Schema.h"
 
@@ -236,8 +240,56 @@ void orderPathsForWriting(std::vector<std::vector<Point>>& paths, const std::str
     });
 }
 
+struct WritingGuide {
+    double left = 36.0;
+    double right = 560.0;
+    double firstBaseline = 80.0;
+    double lineSpacing = 24.0;
+};
+
+// Read the actual paper ruling from the active page. Lined/Ruled templates store
+// their raster spacing in BackgroundConfig (r1); the Lined template also stores
+// its vertical margin in m1. Other backgrounds receive a deterministic 24pt guide.
+WritingGuide writingGuide(Control* ctrl, size_t pageIndex, double requestedY, double fontSize) {
+    WritingGuide guide;
+    Document* doc = ctrl->getDocument();
+    PageRef page;
+    {
+        std::shared_lock lock(*doc);
+        if (pageIndex >= doc->getPageCount()) throw ToolError("The target notebook page no longer exists.");
+        page = doc->getPage(pageIndex);
+    }
+    const double pageWidth = page->getWidth();
+    const PageType type = page->getBackgroundType();
+    guide.right = std::max(guide.left + 80.0, pageWidth - 36.0);
+    if (type.format == PageTypeFormat::Ruled || type.format == PageTypeFormat::Lined) {
+        BackgroundConfig config(type.config);
+        double spacing = 24.0;
+        if (config.loadValue("r1", spacing) && spacing >= 12.0 && spacing <= 72.0) {
+            guide.lineSpacing = spacing;
+        }
+        if (type.format == PageTypeFormat::Lined) {
+            double margin = 72.0;
+            config.loadValue("m1", margin);
+            if (margin < 0) margin += pageWidth;
+            if (margin < pageWidth * 0.5) guide.left = std::clamp(margin + 12.0, 24.0, pageWidth - 96.0);
+            else guide.right = std::clamp(margin - 12.0, 96.0, pageWidth - 24.0);
+        }
+    }
+    if (guide.right <= guide.left + 48.0) {
+        guide.left = 24.0;
+        guide.right = std::max(guide.left + 80.0, pageWidth - 24.0);
+    }
+    constexpr double kRuledHeader = 80.0;
+    const double desiredBaseline = requestedY + fontSize * 0.72;
+    const double row = std::max(0.0, std::ceil((desiredBaseline - kRuledHeader) / guide.lineSpacing));
+    guide.firstBaseline = kRuledHeader + row * guide.lineSpacing;
+    return guide;
+}
+
 std::vector<std::vector<Point>> synthesize(const std::string& text, double fontSize, double maxWidth,
-                                            double pageX, double pageY) {
+                                            double pageX, double pageY, double lineSpacing,
+                                            double targetBaseline, bool rtl) {
     registerBundledArabicFont();
     PangoFontMap* fontMap = pango_cairo_font_map_get_default();
     PangoContext* context = pango_font_map_create_context(fontMap);
@@ -249,6 +301,7 @@ std::vector<std::vector<Point>> synthesize(const std::string& text, double fontS
     pango_font_description_set_size(desc, static_cast<int>(fontSize * PANGO_SCALE));
     pango_layout_set_font_description(layout, desc);
     pango_layout_set_auto_dir(layout, TRUE);
+    pango_layout_set_alignment(layout, rtl ? PANGO_ALIGN_RIGHT : PANGO_ALIGN_LEFT);
     pango_layout_set_wrap(layout, PANGO_WRAP_WORD_CHAR);
     pango_layout_set_width(layout, static_cast<int>(maxWidth * kScale * PANGO_SCALE));
     pango_layout_set_text(layout, text.c_str(), static_cast<int>(text.size()));
@@ -264,6 +317,15 @@ std::vector<std::vector<Point>> synthesize(const std::string& text, double fontS
     cairo_move_to(cr, kMargin * kScale - logical.x, kMargin * kScale - logical.y);
     pango_cairo_update_layout(cr, layout);
     pango_cairo_show_layout(cr, layout);
+    std::vector<double> shapedBaselines;
+    PangoLayoutIter* iter = pango_layout_get_iter(layout);
+    if (iter) {
+        do {
+            shapedBaselines.push_back(static_cast<double>(pango_layout_iter_get_baseline(iter)) /
+                                      (PANGO_SCALE * kScale));
+        } while (pango_layout_iter_next_line(iter));
+        pango_layout_iter_free(iter);
+    }
     cairo_surface_flush(surface);
 
     Mask mask(static_cast<size_t>(width) * height, 0);
@@ -284,7 +346,28 @@ std::vector<std::vector<Point>> synthesize(const std::string& text, double fontS
     g_object_unref(context);
 
     thin(mask, width, height);
-    return tracePaths(mask, width, height, pageX - kMargin, pageY - kMargin);
+    auto paths = tracePaths(mask, width, height, pageX - kMargin, pageY - kMargin);
+    if (!shapedBaselines.empty()) {
+        std::vector<double> actualBaselines;
+        actualBaselines.reserve(shapedBaselines.size());
+        for (double baseline: shapedBaselines) {
+            actualBaselines.push_back(pageY - static_cast<double>(logical.y) / kScale + baseline);
+        }
+        for (auto& path: paths) {
+            double centerY = 0.0;
+            for (const auto& point: path) centerY += point.y;
+            centerY /= static_cast<double>(std::max<size_t>(1, path.size()));
+            size_t line = 0;
+            double best = std::abs(centerY - actualBaselines.front());
+            for (size_t i = 1; i < actualBaselines.size(); ++i) {
+                const double distance = std::abs(centerY - actualBaselines[i]);
+                if (distance < best) { best = distance; line = i; }
+            }
+            const double delta = targetBaseline + static_cast<double>(line) * lineSpacing - actualBaselines[line];
+            for (auto& point: path) point.y += delta;
+        }
+    }
+    return paths;
 }
 }  // namespace
 
@@ -304,10 +387,10 @@ void registerHandwritingTools(McpServer& server) {
     tool.name = "write_handwriting";
     tool.title = "Write handwritten text";
     tool.description =
-        "Writes text as editable pen paths and ALWAYS animates them visibly, progressively revealing one pen "
-        "movement at a time in reading order: top-to-bottom, Arabic right-to-left, Latin left-to-right. Uses bundled "
-        "Playpen Sans Arabic and Pango/HarfBuzz for contextual shaping, connected Arabic and mixed scripts. Use this "
-        "tool for all text handwriting; never fabricate letter coordinates.";
+        "Writes editable pen paths directly on the active page's ruled baselines. Reads the page's actual line spacing "
+        "and margin from its Xournal++ background template, snaps the first baseline and every following line to those "
+        "rules, and constrains text to the writing area. Always animates paths progressively in reading order, Arabic "
+        "right-to-left and Latin left-to-right. Uses Pango/HarfBuzz for contextual Arabic shaping.";
     tool.inputSchema = schema::object(std::move(props), {"text", "x", "y"});
     tool.tier = Tier::Draw;
     tool.asyncHandler = [ctrl, srv](const json& j, Responder respond) {
@@ -324,12 +407,19 @@ void registerHandwritingTools(McpServer& server) {
         const std::string text = args.str("text");
         if (text.empty()) throw ToolError("'text' must not be empty");
         if (text.size() > 6000) throw ToolError("Handwriting text is limited to 6000 UTF-8 bytes per call; split longer writing into sections.");
-        const double x = args.number("x", 0.0, -100000.0, 100000.0);
-        const double y = args.number("y", 0.0, -100000.0, 100000.0);
-        const double fontSize = args.number("font_size", 18.0, 8.0, 72.0);
-        const double maxWidth = args.number("max_width", 420.0, 40.0, 3000.0);
-        auto paths = synthesize(text, fontSize, maxWidth, x, y);
-        orderPathsForWriting(paths, text, fontSize, y);
+        const double requestedX = args.number("x", 0.0, -100000.0, 100000.0);
+        const double requestedY = args.number("y", 0.0, -100000.0, 100000.0);
+        const double requestedFontSize = args.number("font_size", 18.0, 8.0, 72.0);
+        const double requestedWidth = args.number("max_width", 420.0, 40.0, 3000.0);
+        const size_t pageIndex = resolvePageIndex(ctrl, args);
+        const WritingGuide guide = writingGuide(ctrl, pageIndex, requestedY, requestedFontSize);
+        const double fontSize = std::min(requestedFontSize, guide.lineSpacing * 0.72);
+        const double maxWidth = std::min(requestedWidth, guide.right - guide.left);
+        const bool rtl = isArabicFirstStrong(text);
+        const double x = rtl ? guide.right - maxWidth : std::clamp(requestedX, guide.left, guide.right - maxWidth);
+        const double y = guide.firstBaseline - fontSize * 0.72;
+        auto paths = synthesize(text, fontSize, maxWidth, x, y, guide.lineSpacing, guide.firstBaseline, rtl);
+        orderPathsForWriting(paths, text, guide.lineSpacing, guide.firstBaseline - fontSize);
         if (paths.empty()) throw ToolError("The handwriting renderer produced no usable pen paths; check that the bundled font and Pango shaping runtime are available.");
         StrokeStyleSpec style = readStyle(j, defaultStyle(ctrl, true), "");
         if (!j.contains("width")) style.width = std::clamp(fontSize / 15.0, 0.9, 2.2);
