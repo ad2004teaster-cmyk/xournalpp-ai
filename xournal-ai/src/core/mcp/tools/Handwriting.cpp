@@ -26,6 +26,9 @@
 #define NOMINMAX
 #endif
 #include <windows.h>
+#ifdef DELETE
+#undef DELETE
+#endif
 #else
 #include <unistd.h>
 #include <fontconfig/fontconfig.h>
