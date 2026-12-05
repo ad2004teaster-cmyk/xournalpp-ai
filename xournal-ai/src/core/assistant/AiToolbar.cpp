@@ -126,7 +126,7 @@ AiToolbar::AiToolbar(GtkWidget* mainBox, int position, ActionHandler h): handler
         gtk_container_add(GTK_CONTAINER(inputItem), inputBox);
         gtk_tool_item_set_expand(inputItem, TRUE);
         gtk_toolbar_insert(GTK_TOOLBAR(toolbar), inputItem, -1);
-        auto submit = +[](GtkWidget* widget, gpointer data) {
+        auto submit = +[](GtkWidget*, gpointer data) {
             auto* self = static_cast<AiToolbar*>(data);
             const std::string prompt = gtk_entry_get_text(GTK_ENTRY(self->commandEntry));
             if (prompt.empty()) return;
@@ -230,8 +230,6 @@ void AiToolbar::openCommand() {
 void AiToolbar::promptCommand() {
     if (!toolbar || !commandEntry) return;
     gtk_widget_grab_focus(commandEntry);
-}
-
 }
 
 }  // namespace xoj::assistant
