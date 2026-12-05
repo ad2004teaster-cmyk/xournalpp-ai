@@ -23,6 +23,19 @@ The latest successful build is [GitHub Actions run #47](https://github.com/ad200
 
 A successful CI build proves that the source compiled and the package was assembled; it does not prove that the GUI launches or that every feature works on a clean Windows 11 machine. Do not treat the candidate artifact as a stable release.
 
+## Native Gemini API writer (experimental)
+
+The `feature/gemini-native-agent` branch now contains an in-app **Write with Gemini directly on the page** action.
+It accepts a Google AI Studio API key and a writing request, calls the Gemini Developer API over HTTPS, validates
+the returned stroke JSON, and passes the result to XournalAI's existing `create_strokes` tool. The intended result
+is editable native pen ink, not a pasted image or a text box. The API key is used for the request and is not written
+to the MCP configuration file.
+
+The current implementation targets `gemini-3.8-flash`. Google model availability and free-tier eligibility are
+controlled by the user's Google AI Studio project; quotas can vary, and a valid key does not guarantee free-tier
+access. This feature is **not yet build-verified or runtime-tested**. In particular, handwriting fidelity and
+Arabic RTL letter shaping must be tested on real notebook pages before this can be described as finished.
+
 ## AI accounts without API keys
 
 The application exposes its document tools through a local, token-protected MCP server. To use personal/free
