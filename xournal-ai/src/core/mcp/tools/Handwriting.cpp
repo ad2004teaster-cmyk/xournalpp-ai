@@ -22,6 +22,9 @@
 #include <pango/pangocairo.h>
 
 #ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #else
 #include <unistd.h>
@@ -57,7 +60,6 @@ std::filesystem::path executablePath() {
 void registerBundledArabicFont() {
     static bool registered = false;
     if (registered) return;
-    registered = true;
     const auto exe = executablePath();
     if (exe.empty()) return;
     // Installed tree: bin/xournalpp.exe -> share/xournalpp/resources/fonts/...
@@ -83,6 +85,7 @@ void registerBundledArabicFont() {
         pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(map));
     }
 #endif
+    registered = true;
 }
 
 using Mask = std::vector<uint8_t>;
