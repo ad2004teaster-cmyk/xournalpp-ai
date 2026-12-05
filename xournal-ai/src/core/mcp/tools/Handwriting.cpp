@@ -204,6 +204,38 @@ std::vector<std::vector<Point>> tracePaths(const Mask& m, int w, int h, double x
     return paths;
 }
 
+bool isArabicFirstStrong(const std::string& text) {
+    for (const char* p = text.c_str(); *p; p = g_utf8_next_char(p)) {
+        const gunichar c = g_utf8_get_char(p);
+        if ((c >= 0x0600 && c <= 0x08FF) || (c >= 0xFB50 && c <= 0xFDFF) ||
+            (c >= 0xFE70 && c <= 0xFEFF) || (c >= 0x1EE00 && c <= 0x1EEFF)) return true;
+        if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')) return false;
+    }
+    return true;
+}
+
+// Sort pen movements in natural reading order. DrawApi then reveals each path
+// progressively, point by point, using the application's GTK frame timer.
+void orderPathsForWriting(std::vector<std::vector<Point>>& paths, const std::string& text,
+                          double fontSize, double pageY) {
+    const bool rtl = isArabicFirstStrong(text);
+    const double lineHeight = std::max(12.0, fontSize * 1.35);
+    auto metrics = [](const std::vector<Point>& path) {
+        double x = 0, y = 0;
+        for (const auto& p: path) { x += p.x; y += p.y; }
+        const double n = static_cast<double>(std::max<size_t>(1, path.size()));
+        return std::pair<double, double>{x / n, y / n};
+    };
+    std::stable_sort(paths.begin(), paths.end(), [&](const auto& a, const auto& b) {
+        const auto [ax, ay] = metrics(a);
+        const auto [bx, by] = metrics(b);
+        const long al = static_cast<long>(std::floor((ay - pageY) / lineHeight));
+        const long bl = static_cast<long>(std::floor((by - pageY) / lineHeight));
+        if (al != bl) return al < bl;
+        return rtl ? ax > bx : ax < bx;
+    });
+}
+
 std::vector<std::vector<Point>> synthesize(const std::string& text, double fontSize, double maxWidth,
                                             double pageX, double pageY) {
     registerBundledArabicFont();
@@ -272,17 +304,23 @@ void registerHandwritingTools(McpServer& server) {
     tool.name = "write_handwriting";
     tool.title = "Write handwritten text";
     tool.description =
-        "Writes text as editable centerline pen strokes directly into the notebook. Uses the bundled Playpen Sans "
-        "Arabic handwriting typeface and Pango/HarfBuzz shaping for connected Arabic glyphs, RTL ordering and mixed "
-        "Arabic/English. This tool, not generated coordinate guesses, must be used for all text handwriting.";
+        "Writes text as editable pen paths and ALWAYS animates them visibly, progressively revealing one pen "
+        "movement at a time in reading order: top-to-bottom, Arabic right-to-left, Latin left-to-right. Uses bundled "
+        "Playpen Sans Arabic and Pango/HarfBuzz for contextual shaping, connected Arabic and mixed scripts. Use this "
+        "tool for all text handwriting; never fabricate letter coordinates.";
     tool.inputSchema = schema::object(std::move(props), {"text", "x", "y"});
     tool.tier = Tier::Draw;
     tool.asyncHandler = [ctrl, srv](const json& j, Responder respond) {
         requireDocument(ctrl);
-        Args args(j);
+        json liveArgs = j;
+        // Handwriting is always progressive, regardless of generic drawing preferences or Gemini arguments.
+        if (!liveArgs.contains("animate")) liveArgs["animate"] = true;
+        if (!liveArgs.contains("speed")) liveArgs["speed"] = 0.45;
+        if (!liveArgs.contains("animation_seconds")) liveArgs["animation_seconds"] = 24.0;
+        Args args(liveArgs);
         args.rejectUnknown({"text", "x", "y", "font_size", "max_width", "color", "width", "tool", "line_style",
                             "fill_opacity", "profile", "profile_options", "tremor", "spacing", "page", "new_page",
-                            "layer", "animate", "speed"});
+                            "layer", "animate", "speed", "animation_seconds"});
         const std::string text = args.str("text");
         if (text.empty()) throw ToolError("'text' must not be empty");
         if (text.size() > 6000) throw ToolError("Handwriting text is limited to 6000 UTF-8 bytes per call; split longer writing into sections.");
@@ -291,6 +329,7 @@ void registerHandwritingTools(McpServer& server) {
         const double fontSize = args.number("font_size", 18.0, 8.0, 72.0);
         const double maxWidth = args.number("max_width", 420.0, 40.0, 3000.0);
         auto paths = synthesize(text, fontSize, maxWidth, x, y);
+        orderPathsForWriting(paths, text, fontSize, y);
         if (paths.empty()) throw ToolError("The handwriting renderer produced no usable pen paths; check that the bundled font and Pango shaping runtime are available.");
         StrokeStyleSpec style = readStyle(j, defaultStyle(ctrl, true), "");
         if (!j.contains("width")) style.width = std::clamp(fontSize / 15.0, 0.9, 2.2);

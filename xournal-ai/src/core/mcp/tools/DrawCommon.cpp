@@ -183,6 +183,7 @@ void addTargetSchema(std::vector<schema::Property>& props) {
     props.push_back({"animate", schema::boolean("Draw progressively so the user sees it being drawn (default from "
                                                 "settings)")});
     props.push_back({"speed", schema::number("Animation speed factor (1 = about hand speed)")});
+    props.push_back({"animation_seconds", schema::number("Maximum time to reveal the drawing progressively (0.5..60 seconds)")});
 }
 
 std::unique_ptr<Stroke> buildStroke(std::vector<Point> points, const StrokeStyleSpec& style,
@@ -379,6 +380,7 @@ void insertAndRespond(McpServer& server, const Args& args, std::vector<ElementPt
     api::AnimationOptions anim;
     anim.enabled = args.boolean("animate", server.getConfig().animate);
     anim.speed = args.number("speed", 1.0, 0.05, 100);
+    anim.maxSeconds = args.number("animation_seconds", 6.0, 0.5, 60.0);
     auto alive = server.aliveToken();
     McpServer* srv = &server;
     api::DrawApi(ctrl).insert(target, std::move(elements), anim,
