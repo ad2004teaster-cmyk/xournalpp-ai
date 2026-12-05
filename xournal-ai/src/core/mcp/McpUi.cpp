@@ -762,7 +762,7 @@ void geminiDialogResponse(GtkDialog* dialog, gint response, gpointer userData) {
     };
     SoupSession* session = soup_session_new();
     SoupMessage* message = soup_message_new("POST",
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent");
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent");
     if (!session || !message) {
         if (session) g_object_unref(session);
         if (message) g_object_unref(message);
