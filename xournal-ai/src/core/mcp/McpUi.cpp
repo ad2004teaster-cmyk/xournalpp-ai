@@ -782,7 +782,7 @@ void geminiDialogResponse(GtkDialog* dialog, gint response, gpointer userData) {
 void McpUi::showGeminiWriter() {
     GtkWidget* parent = server.getControl()->getWindow()->getWindow();
     GtkWidget* dialog = gtk_dialog_new_with_buttons("Write directly with Gemini",
-        GTK_WINDOW(parent), GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+        GTK_WINDOW(parent), static_cast<GtkDialogFlags>(GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT),
         "_Cancel", GTK_RESPONSE_CANCEL, "_Generate editable ink", GTK_RESPONSE_ACCEPT, nullptr);
     GtkWidget* area = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
     GtkWidget* grid = gtk_grid_new();
