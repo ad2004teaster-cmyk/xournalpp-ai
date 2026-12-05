@@ -18,15 +18,15 @@
 #include <vector>
 
 #include <cairo.h>
-#include <fontconfig/fontconfig.h>
 #include <pango/pango.h>
 #include <pango/pangocairo.h>
-#include <pango/pangofc-fontmap.h>
 
 #ifdef _WIN32
 #include <windows.h>
 #else
 #include <unistd.h>
+#include <fontconfig/fontconfig.h>
+#include <pango/pangofc-fontmap.h>
 #endif
 
 #include "control/Control.h"
@@ -66,6 +66,13 @@ void registerBundledArabicFont() {
     if (!std::filesystem::is_regular_file(font)) {
         throw ToolError("Bundled Playpen Sans Arabic font is missing from the portable runtime.");
     }
+#ifdef _WIN32
+    // Register privately for this process; the font is never installed system-wide.
+    if (AddFontResourceExW(font.c_str(), FR_PRIVATE, nullptr) == 0) {
+        throw ToolError("Could not register the bundled Playpen Sans Arabic font in the Windows process.");
+    }
+    pango_font_map_changed(pango_cairo_font_map_get_default());
+#else
     FcConfig* config = FcConfigGetCurrent();
     const auto fontUtf8 = font.u8string();
     if (!config || !FcConfigAppFontAddFile(config, reinterpret_cast<const FcChar8*>(fontUtf8.c_str()))) {
@@ -75,6 +82,7 @@ void registerBundledArabicFont() {
     if (PangoFontMap* map = pango_cairo_font_map_get_default(); PANGO_IS_FC_FONT_MAP(map)) {
         pango_fc_font_map_config_changed(PANGO_FC_FONT_MAP(map));
     }
+#endif
 }
 
 using Mask = std::vector<uint8_t>;
